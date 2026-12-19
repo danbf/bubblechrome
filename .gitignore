@@ -1,0 +1,32 @@
+# python
+*.pyc
+htmlcov/
+.coverage
+.ropeproject
+.mypy_cache
+.venv/*
+.tox/
+.python-version
+
+# vim
+[._]*.s[a-w][a-z]
+[._]s[a-w][a-z]
+*.un~
+Session.vim
+.netrwhist
+# emacs
+*~
+# vs code
+# Ignore everything in any .vscode directory
+**/.vscode/*
+.history
+# linux
+.directory
+# mac os x
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+
+# Generated Chrome extension packages
+/dist/

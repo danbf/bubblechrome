@@ -1,0 +1,95 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="main" x1="25%" y1="12%" x2="78%" y2="100%">
+      <stop offset="0" stop-color="#b9f1ff"/>
+      <stop offset=".38" stop-color="#51b8e3"/>
+      <stop offset="1" stop-color="#31518f"/>
+    </linearGradient>
+    <linearGradient id="small" x1="20%" y1="8%" x2="80%" y2="100%">
+      <stop offset="0" stop-color="#e0fbff"/>
+      <stop offset=".5" stop-color="#83d8f3"/>
+      <stop offset="1" stop-color="#4f78bd"/>
+    </linearGradient>
+    <linearGradient id="paper" x1="12%" y1="10%" x2="88%" y2="95%">
+      <stop offset="0" stop-color="#fff0c8"/>
+      <stop offset=".55" stop-color="#e9c987"/>
+      <stop offset="1" stop-color="#c08a4d"/>
+    </linearGradient>
+    <linearGradient id="rolled-paper" x1="0%" y1="0%" x2="100%" y2="80%">
+      <stop offset="0" stop-color="#ffe9b0"/>
+      <stop offset=".42" stop-color="#c48b4b"/>
+      <stop offset=".72" stop-color="#f4d899"/>
+      <stop offset="1" stop-color="#b77e42"/>
+    </linearGradient>
+    <linearGradient id="feather" x1="20%" y1="5%" x2="75%" y2="100%">
+      <stop offset="0" stop-color="#f47b68"/>
+      <stop offset=".5" stop-color="#d84648"/>
+      <stop offset="1" stop-color="#a92e42"/>
+    </linearGradient>
+    <linearGradient id="quill-gold" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0" stop-color="#ffdf70"/>
+      <stop offset=".55" stop-color="#db9b28"/>
+      <stop offset="1" stop-color="#9f6320"/>
+    </linearGradient>
+    <radialGradient id="shine" cx="30%" cy="24%" r="66%">
+      <stop offset="0" stop-color="#fff" stop-opacity=".85"/>
+      <stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="shadow" x="-30%" y="-30%" width="160%" height="170%">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="3" result="blur"/>
+      <feOffset dy="3" result="offset"/>
+      <feComponentTransfer><feFuncA type="linear" slope=".28"/></feComponentTransfer>
+      <feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <filter id="paper-shadow" x="-20%" y="-20%" width="140%" height="150%">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="2.5" result="blur"/>
+      <feOffset in="blur" dy="2" result="offset"/>
+      <feComponentTransfer in="offset" result="shadow">
+        <feFuncA type="linear" slope=".3"/>
+      </feComponentTransfer>
+      <feMerge><feMergeNode in="shadow"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+
+  <g filter="url(#paper-shadow)" stroke="#936333" stroke-linejoin="round" stroke-width="1.5">
+    <path d="M26 27 C48 17 78 19 99 25 C108 28 107 35 100 38
+      C82 31 55 32 34 41 L33 86 C55 80 81 86 99 94
+      C108 98 110 105 104 110 C100 114 94 110 89 108
+      C69 99 48 98 31 105 C21 109 16 101 22 94
+      C25 90 26 87 26 82 L27 43 C16 42 12 36 16 30
+      C18 25 23 24 26 27 Z" fill="url(#paper)"/>
+    <path d="M29 35 C48 27 75 26 96 32 M31 96 C51 89 72 92 93 101"
+      fill="none" stroke="#fff4d6" stroke-opacity=".8" stroke-width="1.4"/>
+    <path d="M27 27 C45 18 77 17 99 25 C107 28 107 34 101 38
+      C94 34 85 32 77 31 C85 27 94 28 100 32"
+      fill="url(#rolled-paper)" stroke="#936333"/>
+    <path d="M96 94 C106 97 111 103 106 109 C102 113 96 110 91 108
+      C98 108 103 105 102 101 C101 98 96 97 91 97"
+      fill="url(#rolled-paper)" stroke="#936333"/>
+    <path d="M20 31 C18 27 23 24 27 28 C30 31 29 36 25 38 C21 39 17 36 17 33
+      C17 30 20 29 22 31 C24 33 22 35 21 34"
+      fill="url(#rolled-paper)" stroke="#936333"/>
+  </g>
+
+  <g stroke="#8f3540" stroke-linejoin="round" stroke-width="1.3">
+    <path d="M87 73 Q81 57 84 42 Q88 25 103 17
+      Q111 15 114 23 Q117 39 109 54 Q102 68 92 76 Z"
+      fill="url(#feather)"/>
+    <path d="M90 73 Q99 48 109 22" fill="none" stroke="#ffd0a4" stroke-linecap="round" stroke-width="1.5"/>
+    <path d="M91 62 Q86 58 84 53 M96 53 Q91 49 88 44 M100 44 Q96 40 94 35 M104 35 Q102 31 101 27"
+      fill="none" stroke="#a92e42" stroke-linecap="round" stroke-width="1"/>
+    <path d="M88 74 Q93 71 97 71 L100 76 L93 83 Q91 86 89 89 Q88 85 85 82 Z"
+      fill="url(#quill-gold)" stroke="#9f6320"/>
+    <path d="M90 84 L86 94 L93 87" fill="#60422c" stroke="#60422c" stroke-linejoin="round"/>
+  </g>
+
+  <g filter="url(#shadow)" stroke="#effcff" stroke-opacity=".92" stroke-width="2.5">
+    <circle cx="55" cy="73" r="28" fill="url(#main)"/>
+    <circle cx="82" cy="48" r="10.5" fill="url(#small)"/>
+    <circle cx="36" cy="48" r="7" fill="url(#small)"/>
+  </g>
+  <ellipse cx="48" cy="60" rx="13" ry="9" transform="rotate(-35 48 60)"
+    fill="url(#shine)"/>
+  <ellipse cx="80" cy="44" rx="4.5" ry="3.2" transform="rotate(-35 80 44)"
+    fill="url(#shine)"/>
+</svg>

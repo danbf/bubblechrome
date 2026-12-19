@@ -1,0 +1,99 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Bubblechrome settings tests</title>
+<pre id="result">Running...</pre>
+<main>
+  <p id="consent-status" role="status" aria-live="polite"></p>
+  <button id="enable-processing" type="button">I agree and enable Bubblechrome</button>
+  <button id="disable-processing" type="button" hidden>Turn off homepage processing</button>
+  <form id="exclude-form">
+    <label for="domain-input">Domain</label>
+    <input id="domain-input" required>
+    <button type="submit">Add site</button>
+  </form>
+  <p id="status" role="status"></p>
+  <ul id="domain-list"></ul>
+  <p id="empty-state">No sites are excluded.</p>
+</main>
+<script src="../src/settings-utils.js"></script>
+<script>
+  globalThis.testStorage = { excludedDomains: ["example.com"], homepageDataConsent: false };
+  globalThis.chrome = {
+    runtime: {},
+    storage: {
+      local: {
+        get(defaults, callback) { callback({ ...defaults, ...testStorage }); },
+        set(values, callback) { Object.assign(testStorage, values); callback(); }
+      }
+    }
+  };
+</script>
+<script src="../options.js"></script>
+<script>
+  (() => {
+    const result = document.getElementById("result");
+    const input = document.getElementById("domain-input");
+    const form = document.getElementById("exclude-form");
+    const enableProcessing = document.getElementById("enable-processing");
+    const disableProcessing = document.getElementById("disable-processing");
+    const assert = (condition, message) => {
+      if (!condition) throw new Error(message);
+    };
+    const submit = (value) => {
+      input.value = value;
+      form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    };
+
+    try {
+      assert(BubblechromeSettings.normalizeDomain(" HTTPS://WWW.Example.com/news?q=1 ") === "example.com",
+        "Pasted URLs should normalize to a lowercase root domain");
+      assert(BubblechromeSettings.normalizeDomain("corp.example.com") === "corp.example.com",
+        "Bare domains should be accepted");
+      assert(BubblechromeSettings.normalizeDomain("ftp://example.com") === null,
+        "Non-HTTP schemes should be rejected");
+      assert(BubblechromeSettings.normalizeDomain("https://user:pass@example.com") === null,
+        "Credentials should be rejected");
+      assert(BubblechromeSettings.normalizeDomain("bad host") === null,
+        "Malformed domains should be rejected");
+      assert(BubblechromeSettings.isExcludedDomain("example.com", ["example.com"]) &&
+        BubblechromeSettings.isExcludedDomain("www.example.com", ["example.com"]) &&
+        BubblechromeSettings.isExcludedDomain("internal.corp.example.com", ["corp.example.com"]) &&
+        !BubblechromeSettings.isExcludedDomain("notexample.com", ["example.com"]),
+        "Exclusion matching should include subdomains but not suffix lookalikes");
+      assert(document.querySelectorAll("#domain-list li").length === 1 &&
+        document.querySelector("#domain-list li span").textContent === "example.com",
+        "Saved settings should render as a safe domain list");
+      assert(!enableProcessing.hidden && disableProcessing.hidden &&
+        document.getElementById("consent-status").textContent.includes("off"),
+        "Homepage processing should be disabled until a user opts in");
+      enableProcessing.click();
+      assert(testStorage.homepageDataConsent === true && enableProcessing.hidden &&
+        !disableProcessing.hidden,
+        "Affirmative consent should persist locally and enable homepage processing");
+      disableProcessing.click();
+      assert(testStorage.homepageDataConsent === false && !enableProcessing.hidden &&
+        disableProcessing.hidden,
+        "Users should be able to revoke consent and disable homepage processing");
+
+      submit("https://www.corp.example.com/news");
+      assert(testStorage.excludedDomains.join(",") === "corp.example.com,example.com" &&
+        document.querySelectorAll("#domain-list li").length === 2,
+        "Adding a pasted site URL should persist its domain");
+      submit("corp.example.com");
+      assert(testStorage.excludedDomains.length === 2 &&
+        document.getElementById("status").textContent.includes("already excluded"),
+        "Duplicate domains should not be stored twice");
+      submit("https://attacker.example/path");
+      document.querySelector('button[aria-label="Remove attacker.example"]').click();
+      assert(!testStorage.excludedDomains.includes("attacker.example") &&
+        document.querySelectorAll("#domain-list li").length === 2,
+        "Removing a domain should persist and re-render settings");
+      assert(document.getElementById("empty-state").hidden,
+        "The empty state should stay hidden while excluded domains exist");
+      result.textContent = "PASS: consent enable/revoke, domain normalization, subdomain matching, persistence, and removal";
+    } catch (error) {
+      result.textContent = `FAIL: ${error.message}`;
+      throw error;
+    }
+  })();
+</script>
