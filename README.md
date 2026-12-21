@@ -2,7 +2,7 @@
 
 Bubblechrome is a Manifest V3 Chrome extension that turns eligible homepages into an interactive bubble fountain using declared RSS, Atom, or JSON Feed content, documented same-origin feed paths, and narrowly defined site adapters. The product requirements in [.agents/requirements/PRODUCT_REQUIREMENTS.md](.agents/requirements/PRODUCT_REQUIREMENTS.md) define its behavior, privacy, and supported-site handling.
 
-The fountain is capped at 50 bubbles, automatically cycles through the complete loaded article list, uses randomized platforms and collisions, and supports bubble dragging and story previews. The original page remains available through **Show original page**. Reduced-motion mode uses a stationary accessible layout.
+The fountain is capped at 50 bubbles, automatically cycles through the complete loaded article list, uses randomized platforms and collisions, and supports bubble dragging and story previews. The homepage remains visible behind a dimmed background and is available through **Show original page**. Reduced-motion mode uses a stationary accessible layout.
 
 ## Load locally in Chrome
 
@@ -32,7 +32,7 @@ The command validates Manifest V3 metadata and referenced runtime files, then cr
 
 ## Chrome Web Store
 
-Version 0.10 is packaged for submission. The store assets are the [128×128 icon](icons/bubblechrome-128.png), [1280×800 screenshot](store-assets/bubblechrome-store-screenshot.png), and [440×280 promotional tile](store-assets/bubblechrome-small-promo.jpg). The [privacy policy](https://danbf.github.io/bubblechrome/privacy.html) is publicly available.
+Version 0.20 is packaged for submission. The store assets are the [128×128 icon](icons/bubblechrome-128.png), [1280×800 screenshot](store-assets/bubblechrome-store-screenshot.png), and [440×280 promotional tile](store-assets/bubblechrome-small-promo.jpg). The [privacy policy](https://danbf.github.io/bubblechrome/privacy.html) is publicly available.
 
 Use the [publishing guide](.agents/skills/publish/PUBLISH.md) for the listing text, permission justifications, and dashboard disclosures. Submission and approval are handled through the Chrome Web Store; the package command does not upload or publish the extension.
 
@@ -47,6 +47,7 @@ These are dependency-free browser tests; open each file in Chrome and confirm it
 - `tests/preview.test.html?header`
 - `tests/preview.test.html?feed`
 - `tests/preview.test.html?images`
+- `tests/preview.test.html?background`
 - `tests/feed.test.html`
 - `tests/settings.test.html`
 

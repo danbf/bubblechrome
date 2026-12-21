@@ -8,6 +8,8 @@
 <script src="../src/fountain.js"></script>
 <script>
   const imageTest = new URLSearchParams(location.search).has("images");
+  const backgroundTest = new URLSearchParams(location.search).has("background");
+  if (backgroundTest) document.body.style.backgroundColor = "rgb(240, 80, 40)";
   const pendingImageCallbacks = [];
   const imageRequests = [];
   const feed = `<rss xmlns:media="http://search.yahoo.com/mrss/"><channel>
@@ -118,6 +120,22 @@
     try {
       if (new URLSearchParams(location.search).has("manual")) return;
       const first = shadow.querySelector(".bubble");
+      if (backgroundTest) {
+        const screen = shadow.querySelector(".screen");
+        const original = document.getElementById("result");
+        const background = getComputedStyle(screen).backgroundColor;
+        assert(background === "rgba(8, 14, 29, 0.72)", "Fountain background must dim the rendered page without hiding it");
+        assert(getComputedStyle(shadow.querySelector(".stage")).backgroundColor === "rgba(0, 0, 0, 0)",
+          "The fountain stage must not obscure the dimmed page");
+        assert(original.inert && original.getAttribute("aria-hidden") === "true",
+          "The original page must remain inaccessible while the fountain is active");
+        shadow.querySelector(".restore").click();
+        assert(!original.inert && !original.hasAttribute("aria-hidden") &&
+          getComputedStyle(document.body).backgroundColor === "rgb(240, 80, 40)",
+          "Restoring the original page must preserve its appearance and accessibility");
+        result.textContent = "PASS: dimmed homepage background and restoration";
+        return;
+      }
       if (imageTest) {
         assert(imageRequests.length === 4, "At most four image requests should run concurrently");
         assert(!shadow.querySelector("img[src^='http']"), "Image elements must never request remote URLs directly");

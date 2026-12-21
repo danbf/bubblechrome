@@ -198,8 +198,7 @@
       * { box-sizing: border-box; }
       .screen {
         position: fixed; inset: 0; overflow: auto; color: #f7f8ff;
-        background: radial-gradient(ellipse at 18% 0%, #29477b, transparent 52%),
-          radial-gradient(ellipse at 85% 100%, #164e63, transparent 48%), #10152a;
+        background: rgba(8, 14, 29, .72);
         font: 16px/1.45 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
       }
       .header {

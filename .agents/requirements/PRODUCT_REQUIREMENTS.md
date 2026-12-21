@@ -1,6 +1,6 @@
 # Bubblechrome Product Requirements
 
-Status: Implemented requirements for the local initial release.
+Status: Implemented requirements for version 0.20.
 
 ## Product summary
 
@@ -148,11 +148,8 @@ Bubblechrome is a Google Chrome extension that turns an eligible website homepag
 
 ### Full-page presentation
 
-- Bubblechrome replaces the visible homepage content only after a usable feed is fetched and parsed; it never installs a loading overlay first.
-- The Bubblechrome view is a full-viewport, fixed screen with a dark radial-gradient background:
-  - a blue radial field near the upper left,
-  - a teal radial field near the lower right,
-  - a dark navy base.
+- Bubblechrome overlays the visible homepage content only after a usable feed is fetched and parsed; it never installs a loading overlay first.
+- The Bubblechrome view is a full-viewport, fixed screen with a translucent dark background, allowing the rendered homepage to remain visible underneath while keeping the fountain legible.
 - The fountain stage occupies the full viewport, is `position: relative`, hides overflow, and uses isolated stacking.
 - The original page remains mounted beneath the extension host but is inert and `aria-hidden` until **Show original page** restores it.
 
@@ -286,6 +283,7 @@ Bubblechrome is a Google Chrome extension that turns an eligible website homepag
 - [ ] Squarespace collection candidates are derived only from same-origin collection links visible on the homepage and not from arbitrary external links.
 - [ ] Permission and onboarding copy explains why all-sites access is requested and that transformation is homepage-only.
 - [ ] The full-viewport view contains no visible Bubblechrome loading state before a usable feed is ready.
+- [ ] The rendered homepage remains visible through the dimmed fountain background, stays inert while the fountain is active, and returns to its original state on restore.
 - [ ] Bubble images fill circular bubbles, image failures fall back to title-only bubbles, and titles are safe text with readable contrast.
 - [ ] Platform generation matches the desktop/mobile counts and size ranges, and resize regeneration updates live collision geometry.
 - [ ] A bubble crossing the right boundary in the lower-right area disappears and queues a replacement; right-wall contacts above that area bounce.

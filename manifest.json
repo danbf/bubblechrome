@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Bubblechrome",
-  "version": "0.10",
+  "version": "0.20",
   "description": "Turn eligible homepages into an interactive story-browsing bubble fountain.",
   "icons": {
     "128": "icons/bubblechrome-128.png"
