@@ -15,23 +15,23 @@
 <body>
   <main>
     <h1>Bubblechrome Privacy Policy</h1>
-    <p><strong>Effective date:</strong> December 20, 2026<br>
-      <strong>Last updated:</strong> December 20, 2026</p>
+    <p><strong>Effective date:</strong> December 21, 2026<br>
+      <strong>Last updated:</strong> December 21, 2026</p>
 
     <h2>Summary</h2>
     <p>After you opt in, Bubblechrome processes page URLs and homepage content in your browser to find and display feed articles. Chrome Web Store policy treats local processing of website content and browsing activity as user-data handling. Bubblechrome uses this information only for its disclosed story-browsing feature.</p>
 
     <h2>Information processed by the extension</h2>
-    <p>Before processing any page URL, homepage content, or feed, Bubblechrome requires you to affirmatively enable homepage processing in its first-run settings disclosure. After opt-in, on HTTP and HTTPS pages, it checks the current page URL to determine whether it is a root homepage. It reads feed-discovery metadata and, for documented site adapters, relevant homepage article-card data only on root homepages. It processes feed article titles, links, descriptions, categories, and image URLs to display the fountain and previews. It does not inspect page content on non-homepage paths.</p>
+    <p>Before processing any page URL, homepage content, or feed, Bubblechrome requires you to affirmatively enable homepage processing in its first-run settings disclosure. After opt-in, on HTTPS pages, it checks the current page URL to determine whether it is a root homepage. It reads feed-discovery metadata and, for documented site adapters, relevant homepage article-card data only on root homepages. It processes feed article titles, links, descriptions, categories, and image URLs to display the fountain and previews. It does not inspect page content on non-homepage paths.</p>
     <p>Page URLs, homepage content, and feed data are used in memory only to provide Bubblechrome's user-facing feature. Bubblechrome stores the consent choice and excluded-domain list in Chrome's local extension storage so the settings persist on this device. It does not sync these preferences. It does not retain page URLs, feed contents, or article activity after the page is closed. You can revoke consent in settings; Bubblechrome then stops processing and restores active Bubblechrome pages. Pages without usable feed content, and pages on excluded domains, are left unchanged.</p>
 
     <h2>Network requests and third parties</h2>
-    <p>Bubblechrome retrieves a feed from the URL declared by the homepage, an allowed conventional feed path, or a documented site adapter. Feed requests are made by the extension without cookies or a referrer.</p>
-    <p>Feed providers and image hosts receive requests from your browser or extension as necessary to provide their content. Feed requests omit cookies and referrers. As with ordinary web requests, those providers may receive your IP address and standard request/network information, and they process those requests under their own privacy policies. Bubblechrome does not control those providers. Article websites also receive a request if you choose to open an article.</p>
+    <p>Bubblechrome retrieves an HTTPS feed from the URL declared by the homepage, an allowed conventional feed path, or a documented site adapter. The extension requests HTTPS images from their hosts. Feed and image requests omit cookies and referrers.</p>
+    <p>Feed providers and image hosts receive requests from the extension as necessary to provide their content. As with ordinary web requests, those providers may receive your IP address and standard request/network information, and they process those requests under their own privacy policies. Bubblechrome does not control those providers. Article websites also receive a request if you choose to open an article; their subsequent redirects are controlled by those websites and your browser.</p>
     <p>Bubblechrome does not sell personal information or share it with advertising networks or data brokers.</p>
 
     <h2>Permissions</h2>
-    <p>Bubblechrome requests broad HTTP and HTTPS site access so homepage detection can work automatically across publishers. After opt-in, it checks current page URLs and, on root homepages, retrieves feeds and homepage story data. It only transforms root homepages when usable feed articles are available and the site's domain is not excluded in settings. The extension also uses Chrome's storage permission only to save the local consent and excluded-domain preferences.</p>
+    <p>Bubblechrome requests broad HTTPS site access so homepage detection can work automatically across publishers. After opt-in, it checks current page URLs and, on root homepages, retrieves feeds and homepage story data. It only transforms root homepages when usable feed articles are available and the site's domain is not excluded in settings. The extension also uses Chrome's storage permission only to save the local consent and excluded-domain preferences.</p>
 
     <h2>Chrome Web Store Limited Use</h2>
     <p>Bubblechrome's use of data needed for this user-facing feature complies with the <a href="https://developer.chrome.com/docs/webstore/program-policies/limited-use/">Chrome Web Store User Data Policy, including the Limited Use requirements</a>.</p>

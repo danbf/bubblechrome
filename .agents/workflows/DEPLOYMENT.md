@@ -6,7 +6,7 @@ This project has no compile step or dependency installation. Its release ZIP is 
 
 1. Run the relevant browser fixtures documented in `README.md`.
 2. Load the repository root as an unpacked extension from `chrome://extensions` with Developer mode enabled. Test first-run disclosure/opt-in and revocation, then test the release candidate on representative supported and unsupported homepages, review site-access prompts, and inspect extension/service-worker errors.
-3. Review `manifest.json` and confirm all permissions, all-site content-script matches, and host permissions are necessary and accurately disclosed. Broad HTTP/HTTPS access remains a review risk; do not treat a justification as removing that risk. `activeTab` is not equivalent to automatic all-site operation.
+3. Review `manifest.json` and confirm all permissions, HTTPS content-script matches, and host permissions are necessary and accurately disclosed. Broad HTTPS access remains a review risk; do not treat a justification as removing that risk. `activeTab` is not equivalent to automatic all-site operation.
 4. Generate the ZIP:
 
    ```sh
@@ -14,13 +14,13 @@ This project has no compile step or dependency installation. Its release ZIP is 
    ```
 
 5. Inspect `dist/Bubblechrome-v<version>.zip`. The script uses an explicit runtime-file allowlist, verifies the archive and referenced local manifest files, and excludes repository docs and tests. The script refuses to overwrite an existing same-version package. `dist/` is ignored by Git.
-6. Resolve all store-readiness blockers in `.agents/skills/publish/PUBLISH.md`. The revised packaged 128×128 PNG icon is owner-approved; capture an approved store screenshot and make the privacy-policy URL public. The owner accepts the broad-host-access review risk in order to retain automatic operation; accurately justify it and resolve any Chrome Web Store dashboard warnings before submission. The `storage` permission is used for local consent and exclusions.
+6. Resolve all store-readiness blockers in `.agents/skills/publish/PUBLISH.md`. The revised packaged 128×128 PNG icon and `store-assets/bubblechrome-store-screenshot.png` are owner-approved; the owner considers the screenshot's third-party content fair use. Publish and verify the updated privacy policy. Validate HTTPS-only behavior in the installed extension. The owner accepts the broad-host-access review risk in order to retain automatic operation; accurately justify it and resolve any Chrome Web Store dashboard warnings before submission. The `storage` permission is used for local consent and exclusions.
 
 ## GitHub Pages privacy policy
 
 - The policy source is `docs/privacy.html`; the intended public URL is `https://danbf.github.io/bubblechrome/privacy.html`.
 - `.github/workflows/pages.yml` publishes the `docs/` directory from `main` using GitHub Pages Actions.
-- The repository is currently private, so the public policy URL is not available yet. Do not change repository visibility as part of deployment. After the owner makes it public, set **Settings → Pages → Build and deployment → Source** to **GitHub Actions**, then run the workflow or push a change under `docs/`.
+- GitHub Pages is configured to use **GitHub Actions**. Run the workflow or push a change under `docs/` on `main` to deploy; do not change repository visibility as part of deployment.
 - Verify that the policy URL loads publicly and that its GitHub Issues contact is accessible before using it in a Chrome Web Store listing.
 - The policy must reflect actual extension behavior. Recheck it when the extension's permissions, page/feed processing, network requests, storage, or third-party interactions change.
 

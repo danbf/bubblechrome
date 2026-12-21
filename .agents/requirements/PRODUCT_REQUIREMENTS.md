@@ -22,7 +22,7 @@ Bubblechrome is a Google Chrome extension that turns an eligible website homepag
 
 ## User and page behavior
 
-1. The extension may inspect eligible HTTP and HTTPS page URLs because the user chose access to all sites during installation, but only after the user affirmatively enables homepage processing in the first-run disclosure. Its transformation behavior is restricted to homepages.
+1. The extension may inspect eligible HTTPS page URLs because the user chose broad HTTPS site access during installation, but only after the user affirmatively enables homepage processing in the first-run disclosure. Its transformation behavior is restricted to homepages.
 2. Treat a URL whose path is `/` (with or without a trailing slash) as a homepage. A query string does not make the root path a subpage. Do not infer that paths such as `/home`, `/index.html`, or localized paths are homepages.
 3. On a homepage, look for a `link` element whose `rel` contains the `alternate` token and whose MIME type is `application/rss+xml`, `application/atom+xml`, or `application/feed+json` (case-insensitive; ignore MIME parameters).
 4. Resolve a relative feed `href` against the page URL. If multiple matching links exist, prefer one whose title is `RSS` (case-insensitive); for Atom or JSON Feed declarations, otherwise use the first matching link in document order.
@@ -31,7 +31,7 @@ Bubblechrome is a Google Chrome extension that turns an eligible website homepag
 7. If the page is not an eligible homepage or no usable feed is found, make no page changes.
 8. Do not transform, obscure, or inject a loading screen into the page until feed retrieval and parsing have succeeded. If the feed cannot be fetched or parsed, or contains no usable articles, leave the regular page available and unchanged.
 9. On any failure, fail open to the site's normal content; do not leave an overlay, loading screen, or broken extension UI.
-10. Users can manage domain-wide exclusions in the extension's Options page. Entries bypass Bubblechrome on all paths and subdomains, and exclusions apply across HTTP and HTTPS.
+10. Users can manage domain-wide exclusions in the extension's Options page. Entries bypass Bubblechrome on all paths and subdomains.
 
 ## Feed discovery and parsing
 
@@ -45,7 +45,7 @@ Bubblechrome is a Google Chrome extension that turns an eligible website homepag
 
 - Detect WordPress markers in `<meta name="generator">`, `/wp-json/`, `/wp-content/`, `/wp-includes/`, or WordPress body/script/classes.
 - For detected WordPress sites, try `/feed/` first, then `/?feed=rss2`, `/feed/atom/`, `/feed/rdf/`, `/feed/rss/`, and then the general fallback list.
-- Enterprise WordPress/VIP sites may omit standard feed discovery tags or rewrite `/feed/` through a CDN, proxy, or FeedBurner-style redirect. Bubblechrome must remain feed-link-based or path-based rather than inventing a custom page crawl. If WordPress markers or a custom feed declaration identify the site, follow a declared or canonical feed redirect when the final URL is safe HTTP/HTTPS and the response parses as a supported feed.
+- Enterprise WordPress/VIP sites may omit standard feed discovery tags or rewrite `/feed/` through a CDN, proxy, or FeedBurner-style redirect. Bubblechrome must remain feed-link-based or path-based rather than inventing a custom page crawl. If WordPress markers or a custom feed declaration identify the site, follow HTTPS feed redirects when the final URL is safe and the response parses as a supported feed. HTTP downgrade redirects must not be requested.
 - `/feed/` and `/?feed=rss2` represent RSS 2.0; `/feed/atom/` represents Atom 1.0; `/feed/rdf/` represents RSS 1.0/RDF; `/feed/rss/` represents RSS 0.92.
 - WordPress comments, category, tag, and author feed paths are not homepage discovery targets. The homepage-only requirement includes a feed URL on the homepage, not a guessed section/category feed.
 - Featured images may come from RSS `media:thumbnail`, `media:content`, image enclosures, or the first `<img>` in an RSS `<description>`/encoded HTML content. This includes 9to5Mac-style WordPress feeds with HTML entity-safe image URLs.
@@ -63,12 +63,12 @@ Bubblechrome is a Google Chrome extension that turns an eligible website homepag
 ## Feed and article handling
 
 - Treat all feed content as untrusted input.
-- An article is usable when it has a non-empty title and a valid `http:` or `https:` article link. Ignore entries that do not meet both conditions.
+- An article is usable when it has a non-empty title and a valid `https:` article link. Ignore entries that do not meet both conditions.
 - Preserve feed order. XML response MIME mismatches must not prevent parsing; valid RSS/Atom/JSON structure is authoritative. Display article titles; use a feed-provided article image when a supported image field is available, and provide a readable title-based bubble when no image is available.
 - Extract RSS descriptions and categories, `content:encoded` HTML, Atom summaries/categories/xml:base/media links, and JSON Feed summary/content text/tags/images according to the supported formats. For RSS, prefer explicit media/enclosure fields, then the first image in `<description>`, then the first image in `content:encoded`.
 - Strip HTML from preview descriptions and render feed text as text, not trusted HTML. Do not insert descriptions or other feed fields as executable or unsanitized page markup.
 - Each article bubble must be keyboard accessible and have an accessible name based on its article title.
-- Selecting or tapping a bubble opens an accessible preview using the available feed image, category, and description. A separate **Read Full Article** link opens the original HTTP/HTTPS article URL in a new tab. Invalid schemes such as `javascript:` must never navigate or execute.
+- Selecting or tapping a bubble opens an accessible preview using the available feed image, category, and description. A separate **Read Full Article** link opens the original HTTPS article URL in a new tab. Invalid schemes such as `http:` or `javascript:` must never navigate or execute. Subsequent navigation redirects are controlled by the destination and browser.
 - Do not fetch article pages to enrich feed entries. Use only data in the feed.
 - Avoid persisting page URLs, feed contents, or article activity beyond what is necessary to render the current page.
 
@@ -80,12 +80,12 @@ Bubblechrome is a Google Chrome extension that turns an eligible website homepag
 - Revoking consent must stop pending feed processing and restore Bubblechrome's original page on already transformed tabs. Turning consent back on applies on subsequent page loads or reloads.
 - Treat the current URL and homepage markup/feed content as website content and web browsing activity handled for the single user-facing purpose. Disclose the handling accurately in Chrome Web Store data-use fields.
 - Request only the Chrome permissions required to inspect eligible pages, fetch their declared feeds, and open selected article links. Do not request unrelated browser permissions.
-- Despite broad host access, inspect and transform only HTTP/HTTPS root homepages with a usable feed.
+- Despite broad host access, inspect and transform only HTTPS root homepages with a usable feed.
 - Explain the broad host access and homepage-only behavior in extension-facing permission or onboarding copy.
-- Feed requests go to a declared feed URL, a documented conventional same-origin path, or a specific explicit adapter URL. Requests omit credentials and referrers, allow redirects for declared/canonical feed discovery, reject unsafe final credentials or schemes, use a 12-second timeout, and enforce a 2 MiB response limit. The background worker validates sender identity, HTTP/HTTPS sender context, root-homepage context, feed URL length, and feed URL scheme before fetching.
-- The service worker fetch Accept header covers RSS, Atom, JSON Feed, XML, and JSON. Feed and image providers receive requests necessary for the feature and may receive standard network information.
+- Feed requests go to an HTTPS declared feed URL, a documented conventional same-origin path, or a specific explicit adapter URL. Feed and image requests omit credentials and referrers, allow HTTPS redirects, reject unsafe final credentials or schemes, use a 12-second timeout, and enforce a 2 MiB response limit. The extension worker's connection policy blocks HTTP redirect targets before requests are sent. The background worker validates sender identity, HTTPS sender context, root-homepage context, URL length, and URL scheme before fetching.
+- The service worker fetch Accept header covers RSS, Atom, JSON Feed, XML, and JSON. Images are fetched by the worker over HTTPS, limited to supported raster formats, and displayed from local data URLs with a title-only fallback when loading or page policy blocks them. Feed and image providers receive requests necessary for the feature and may receive standard network information.
 - Provide an Options page with user-managed processing consent and excluded-domain preferences persisted using `chrome.storage.local` only. The Chrome `storage` permission is used only for these preferences.
-- Normalize entries from a bare domain or pasted HTTP/HTTPS URL to a lowercase hostname, removing a leading `www.`. An entry excludes that hostname and all its subdomains, over HTTP and HTTPS and all paths; no wildcard syntax is needed.
+- Normalize entries from a bare domain or pasted HTTP/HTTPS URL to a lowercase hostname, removing a leading `www.`. An entry excludes that hostname and all its subdomains on HTTPS pages and all paths; no wildcard syntax is needed.
 - Check the exclusion before feed discovery, feed requests, DOM changes, or rendering. If the current page is on an excluded domain, leave it entirely unchanged. If exclusion settings cannot be read, log the issue and fail open by leaving the page unchanged.
 - Open article links only after explicit user activation.
 - Publish a privacy policy that accurately discloses consent-gated local processing of page URLs, homepage DOM, and feed content; feed and image requests to third-party providers; absence of persistent page/feed/activity storage; local persistence of consent and the user-selected excluded-domain list; and broad host access. Include an affirmative statement that Bubblechrome's use of data complies with Chrome Web Store Limited Use requirements. Keep the policy synchronized with actual implementation and dashboard disclosures.
@@ -101,7 +101,7 @@ Bubblechrome is a Google Chrome extension that turns an eligible website homepag
   - The parsed BuzzFeed feed uses standard RSS titles, links, descriptions, categories, and `media:thumbnail` images.
 - The HuffPost adapter applies only to `huffpost.com` and `www.huffpost.com` root homepages.
   - It parses article cards directly from the server-rendered homepage markup.
-  - A valid HuffPost article is a homepage card or entry link with a non-empty title and an HTTP/HTTPS `huffpost.com` article URL.
+  - A valid HuffPost article is a homepage card or entry link with a non-empty title and an HTTPS `huffpost.com` article URL.
   - Card titles, links, images, and zone/category labels are taken from their homepage elements rather than search or undocumented external APIs.
   - The adapter must not infer feeds on HuffPost section, article, or other non-homepage paths.
   - If a direct homepage parse yields no usable card/article entries, leave the original page unchanged.
@@ -111,7 +111,7 @@ Bubblechrome is a Google Chrome extension that turns an eligible website homepag
 - The Seeking Alpha adapter applies only to `seekingalpha.com` and `www.seekingalpha.com` root homepages. It uses `https://seekingalpha.com/feed.xml` first and `/market_currents.xml` second; it does not infer article images or fetch article pages. Seeking Alpha feed entries without images remain readable title-only bubbles.
 - The Yahoo adapter applies only to `yahoo.com` and `www.yahoo.com` root homepages. When the homepage has no supported feed declaration, it uses the public `https://news.yahoo.com/rss/` RSS feed and does not probe generic same-origin fallback paths. Standard RSS media fields, including `media:content`, provide story thumbnails. Feed failure, malformed or empty content leaves the original page unchanged; it does not fetch story pages.
   - It parses homepage recipe/video cards from visible links and embedded JSON-LD/Next.js metadata.
-  - A usable Tasty entry must have a non-empty title and an HTTP/HTTPS `tasty.co` recipe URL, plus an optional `thumbnail_url` or JSON-LD image.
+  - A usable Tasty entry must have a non-empty title and an HTTPS `tasty.co` recipe URL, plus an optional `thumbnail_url` or JSON-LD image.
   - It must not fetch article pages or probe undocumented Tasty APIs.
   - If homepage parsing yields no usable entries, leave the original page unchanged.
 - The YouTube handle and channel adapters apply to `/channel/<ID>`, `/@handle`, `/c/<name>`, and `/user/<name>` pages on `youtube.com`, `www.youtube.com`, and `m.youtube.com`, plus the YouTube root when a current public channel ID can be resolved safely. The generic YouTube root cannot guarantee a public personal/channel feed and may remain unchanged when no channel ID is available.
@@ -245,9 +245,9 @@ Bubblechrome is a Google Chrome extension that turns an eligible website homepag
 - [ ] When multiple qualifying links exist, the titled `RSS` link wins; otherwise the first matching link is used.
 - [ ] A failed feed request, invalid feed, or feed without usable entries leaves the regular page available and displays no broken Bubblechrome view.
 - [ ] Feed text is rendered safely; invalid article URLs cannot execute scripts or navigate to unsupported schemes.
-- [ ] Articles with and without images remain readable, show a preview on bubble activation, and open their original HTTP/HTTPS URL only after activating the preview link.
+- [ ] Articles with and without images remain readable, show a preview on bubble activation, and open their original HTTPS URL only after activating the preview link.
 - [ ] WordPress RSS descriptions expose featured images through embedded HTML `<img>` elements, and those images appear in bubbles and previews even when no `media:*` or enclosure field is present.
-- [ ] HTML entities and query parameters in WordPress embedded image URLs are preserved safely and resolve to HTTP/HTTPS image URLs.
+- [ ] HTML entities and query parameters in WordPress embedded image URLs are preserved safely and resolve to HTTPS image URLs.
 - [ ] WordPress RSS `content:encoded` HTML supplies a preview thumbnail when no media, enclosure, or `<description>` image is present, including Engineering at Meta-style and NASA-style feeds.
 - [ ] Randomized bars remain within the viewport and regenerate responsively on resize.
 - [ ] Bubbles continue to launch, collide, exit at the lower right, and recreate automatically on schedule; holding the background sends additional bubbles without exceeding the cap and advances through feed order.
@@ -270,7 +270,7 @@ Bubblechrome is a Google Chrome extension that turns an eligible website homepag
 - [ ] RSS 1.0/RDF and RSS 0.92 structures are recognized only as valid feed structures.
 - [ ] Declared feed URLs are resolved safely against the homepage and credentials/usernames/passwords/non-HTTP schemes are rejected.
 - [ ] Fallback requests obey the ordered WordPress/general candidate lists and stop after the first usable response.
-- [ ] Safe HTTP/HTTPS feed redirects, including WordPress proxy and FeedBurner-style redirects, are followed and the final response is validated as RSS/Atom/JSON/RDF before rendering.
+- [ ] Safe HTTPS feed redirects, including WordPress proxy and FeedBurner-style redirects, are followed and the final response is validated as RSS/Atom/JSON/RDF before rendering; HTTP downgrade redirects are blocked before transmission.
 - [ ] Unsafe redirect targets, credentials in redirects, 404/HTTP failures, timeouts, oversized responses, and malformed feeds leave the original homepage unchanged.
 - [ ] The BuzzFeed adapter fetches only `/rss`, resolves `/index.xml`, and renders usable RSS entries on the BuzzFeed root homepage.
 - [ ] The HuffPost adapter extracts only card/entry articles from its root homepage markup and remains unchanged on sections, article pages, or parser failure.

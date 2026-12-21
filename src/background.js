@@ -5,8 +5,7 @@ const MAX_FEED_URL_LENGTH = 8192;
 function isAllowedPage(value) {
   try {
     const url = new URL(value);
-    return (url.protocol === "http:" || url.protocol === "https:") &&
-      url.pathname === "/";
+    return url.protocol === "https:" && url.pathname === "/";
   } catch {
     return false;
   }
@@ -19,7 +18,7 @@ function isAllowedFeed(value) {
 
   try {
     const url = new URL(value);
-    return (url.protocol === "http:" || url.protocol === "https:") &&
+    return url.protocol === "https:" &&
       url.username === "" &&
       url.password === "";
   } catch {
@@ -27,18 +26,18 @@ function isAllowedFeed(value) {
   }
 }
 
-async function readLimitedResponse(response) {
+async function readLimitedBytes(response) {
   const declaredLength = Number(response.headers.get("content-length"));
   if (Number.isFinite(declaredLength) && declaredLength > MAX_FEED_BYTES) {
     throw new Error("Feed exceeds the size limit.");
   }
 
   if (!response.body) {
-    const text = await response.text();
-    if (new TextEncoder().encode(text).byteLength > MAX_FEED_BYTES) {
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    if (bytes.byteLength > MAX_FEED_BYTES) {
       throw new Error("Feed exceeds the size limit.");
     }
-    return text;
+    return bytes;
   }
 
   const reader = response.body.getReader();
@@ -67,14 +66,14 @@ async function readLimitedResponse(response) {
     bytes.set(chunk, offset);
     offset += chunk.byteLength;
   }
-  return new TextDecoder().decode(bytes);
+  return bytes;
 }
 
-async function fetchFeed(feedUrl) {
+async function fetchResource(url, image) {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
   try {
-    const response = await fetch(feedUrl, {
+    const response = await fetch(url, {
       method: "GET",
       credentials: "omit",
       cache: "no-store",
@@ -82,40 +81,54 @@ async function fetchFeed(feedUrl) {
       referrerPolicy: "no-referrer",
       signal: controller.signal,
       headers: {
-        Accept: "application/rss+xml, application/atom+xml, application/feed+json, application/xml, text/xml;q=0.9, application/json;q=0.9, */*;q=0.1"
+        Accept: image ? "image/avif, image/webp, image/png, image/jpeg, image/gif" :
+          "application/rss+xml, application/atom+xml, application/feed+json, application/xml, text/xml;q=0.9, application/json;q=0.9, */*;q=0.1"
       }
     });
     if (!response.ok) {
       throw new Error(`Feed request failed with status ${response.status}.`);
     }
-    const finalUrl = new URL(response.url || feedUrl);
+    const finalUrl = new URL(response.url || url);
     if (
-      (finalUrl.protocol !== "http:" && finalUrl.protocol !== "https:") ||
+      finalUrl.protocol !== "https:" ||
       finalUrl.username !== "" ||
       finalUrl.password !== ""
     ) {
       throw new Error("Feed redirects to an unsafe URL.");
     }
-    return await readLimitedResponse(response);
+    const bytes = await readLimitedBytes(response);
+    if (!image) return new TextDecoder().decode(bytes);
+    const type = (response.headers.get("content-type") || "").split(";", 1)[0].trim().toLowerCase();
+    if (!["image/avif", "image/webp", "image/png", "image/jpeg", "image/gif"].includes(type)) {
+      throw new Error("Unsupported image content type.");
+    }
+    return await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(new Blob([bytes], { type }));
+    });
   } finally {
     clearTimeout(timeout);
   }
 }
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  const image = message?.type === "BUBBLECHROME_FETCH_IMAGE";
+  const url = image ? message.imageUrl : message?.feedUrl;
   if (
-    message?.type !== "BUBBLECHROME_FETCH_FEED" ||
+    (!image && message?.type !== "BUBBLECHROME_FETCH_FEED") ||
     sender.id !== chrome.runtime.id ||
     !isAllowedPage(sender.url) ||
-    !isAllowedFeed(message.feedUrl)
+    !isAllowedFeed(url)
   ) {
     return false;
   }
 
-  fetchFeed(message.feedUrl).then(
-    (text) => sendResponse({ ok: true, text }),
+  fetchResource(url, image).then(
+    (value) => sendResponse(image ? { ok: true, dataUrl: value } : { ok: true, text: value }),
     (error) => {
-      console.warn("Bubblechrome could not load the feed.", error);
+      console.warn(`Bubblechrome could not load the ${image ? "image" : "feed"}.`, error);
       sendResponse({ ok: false });
     }
   );

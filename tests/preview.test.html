@@ -7,13 +7,17 @@
 <script src="../src/settings-utils.js"></script>
 <script src="../src/fountain.js"></script>
 <script>
+  const imageTest = new URLSearchParams(location.search).has("images");
+  const pendingImageCallbacks = [];
+  const imageRequests = [];
   const feed = `<rss xmlns:media="http://search.yahoo.com/mrss/"><channel>
     <item><title>First &amp; story</title><link>https://example.test/first</link>
       <category>News</category><description><![CDATA[<p>A <b>safe</b> summary.</p><img src="https://images.example.test/unsafe" onerror="window.previewInjected = true">]]></description>
       <media:thumbnail url="https://images.example.test/missing-image.jpg"/></item>
     <item><title>No details</title><link>https://example.test/second</link></item>
     ${Array.from({ length: 29 }, (_, i) =>
-      `<item><title>Story ${i + 3}</title><link>https://example.test/${i + 3}</link></item>`
+      `<item><title>Story ${i + 3}</title><link>https://example.test/${i + 3}</link>${imageTest && i < 6
+        ? `<media:thumbnail url="https://images.example.test/${i}.png"/>` : ""}</item>`
     ).join("")}
     <item><title>Invalid</title><link>javascript:alert(1)</link></item>
   </channel></rss>`;
@@ -32,7 +36,17 @@
       }
     },
     runtime: {
-      sendMessage(message, callback) { callback({ ok: true, text: feed }); }
+      sendMessage(message, callback) {
+        if (message.type === "BUBBLECHROME_FETCH_IMAGE") {
+          if (imageTest) {
+            imageRequests.push(message.imageUrl);
+            pendingImageCallbacks.push(callback);
+            return;
+          }
+          return callback({ ok: true, dataUrl: "data:image/png;base64,aW1hZ2U=" });
+        }
+        callback({ ok: true, text: feed });
+      }
     }
   };
   if (!new URLSearchParams(location.search).has("manual")) {
@@ -104,6 +118,32 @@
     try {
       if (new URLSearchParams(location.search).has("manual")) return;
       const first = shadow.querySelector(".bubble");
+      if (imageTest) {
+        assert(imageRequests.length === 4, "At most four image requests should run concurrently");
+        assert(!shadow.querySelector("img[src^='http']"), "Image elements must never request remote URLs directly");
+        first.click();
+        assert(imageRequests.length === 4, "Preview should share the pending bubble image request");
+        pendingImageCallbacks.shift()({ ok: true, dataUrl: "data:image/png;base64,aW1hZ2U=" });
+        await Promise.resolve();
+        assert(imageRequests.length === 5, "Completing an image should start the next queued request");
+        assert(shadow.querySelector(".preview-image").src === "data:image/png;base64,aW1hZ2U=",
+          "Preview must display the worker response, not the remote URL");
+        assert(first.firstElementChild?.classList.contains("photo") &&
+          first.children[1]?.classList.contains("scrim") && first.children[2]?.classList.contains("title"),
+          "Bubble photos must remain behind the scrim and title");
+        shadow.querySelector(".preview-close").click();
+        const title = first.querySelector(".title");
+        const titleBounds = title.getBoundingClientRect();
+        assert(shadow.elementFromPoint(titleBounds.x + titleBounds.width / 2, titleBounds.y + titleBounds.height / 2) === title,
+          "The bubble title must remain visible above the photo");
+        shadow.querySelector(".restore").click();
+        for (const callback of pendingImageCallbacks) callback({ ok: true, dataUrl: "data:image/png;base64,aW1hZ2U=" });
+        await Promise.resolve();
+        assert(imageRequests.length === 5, "Restoration must cancel queued image requests");
+        assert(!document.getElementById("bubblechrome-extension-host"), "Restoration must remove image UI");
+        result.textContent = "PASS: HTTPS image worker, request sharing, concurrency, and cleanup";
+        return;
+      }
       if (new URLSearchParams(location.search).has("feed")) {
         const stage = shadow.querySelector(".stage");
         const fountain = globalThis.testFountain;
@@ -194,6 +234,7 @@
         first.removeAttribute("tabindex");
         first.focus();
         first.click();
+        await Promise.resolve();
         assert(dialog.open, "Preview should open");
         fountain.lastTime = 100;
         fountain.tick(117);
@@ -211,13 +252,14 @@
         return;
       }
       first.click();
+      await Promise.resolve();
       assert(dialog.open, "Activating a bubble should open the preview");
       assert(shadow.querySelector(".preview-title").textContent === "First & story", "Preview should show the article title");
       assert(shadow.querySelector(".preview-category").textContent === "News", "Preview should show the category");
       assert(shadow.querySelector(".preview-description").textContent === "A safe summary.", "Preview should show plain-text description");
       assert(shadow.querySelector(".preview-description").children.length === 0, "Description HTML must not be inserted");
       assert(!window.previewInjected, "Description markup must not execute");
-      assert(shadow.querySelector(".preview-image").src === "https://images.example.test/missing-image.jpg", "Preview should use the explicit feed image");
+      assert(shadow.querySelector(".preview-image").src === "data:image/png;base64,aW1hZ2U=", "Preview should use the worker-fetched image");
       const link = shadow.querySelector(".preview-link");
       assert(link.href === "https://example.test/first" && link.target === "_blank" &&
         link.rel.includes("noopener") && link.rel.includes("noreferrer"), "Preview must expose a safe article link");

@@ -12,7 +12,7 @@ globalThis.BubblechromeFeed = (() => {
   function isHomepageUrl(value) {
     try {
       const url = new URL(value);
-      if (url.protocol !== "http:" && url.protocol !== "https:") return false;
+      if (url.protocol !== "https:") return false;
       if (url.pathname === "/") return true;
 
       const hostname = url.hostname.toLowerCase();
@@ -33,7 +33,7 @@ globalThis.BubblechromeFeed = (() => {
     try {
       const url = new URL(value.trim(), baseUrl);
       if (
-        (url.protocol !== "http:" && url.protocol !== "https:") ||
+        url.protocol !== "https:" ||
         url.username !== "" ||
         url.password !== ""
       ) {
