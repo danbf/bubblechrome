@@ -30,7 +30,11 @@ To package the extension without installing dependencies:
 
 The command validates Manifest V3 metadata and referenced runtime files, then creates `dist/Bubblechrome-v<manifest-version>.zip` with `manifest.json` at the archive root. It excludes docs and test fixtures, verifies the ZIP, and refuses to overwrite a package with the same version. The generated `dist/` directory is ignored by Git.
 
-**The current package is not yet ready for Chrome Web Store submission.** It includes the owner-approved 128×128 PNG icon at [`icons/bubblechrome-128.png`](icons/bubblechrome-128.png). The owner has authorized use of their 1280×800 screenshot at [`store-assets/bubblechrome-store-screenshot.png`](store-assets/bubblechrome-store-screenshot.png) and considers its third-party content fair use. Remaining work includes testing the HTTPS-only changes in an installed extension, verifying consent and revocation, completing dashboard data-use disclosures, and assessing broad host access against Store policy. The policy source is [`docs/privacy.html`](docs/privacy.html); publish and verify the updated policy at `https://danbf.github.io/bubblechrome/privacy.html` before submission. See [.agents/skills/publish/PUBLISH.md](.agents/skills/publish/PUBLISH.md) and [.agents/workflows/DEPLOYMENT.md](.agents/workflows/DEPLOYMENT.md). No upload or publication is performed by the package command.
+## Chrome Web Store
+
+Version 0.10 is packaged for submission. The store assets are the [128×128 icon](icons/bubblechrome-128.png), [1280×800 screenshot](store-assets/bubblechrome-store-screenshot.png), and [440×280 promotional tile](store-assets/bubblechrome-small-promo.jpg). The [privacy policy](https://danbf.github.io/bubblechrome/privacy.html) is publicly available.
+
+Use the [publishing guide](.agents/skills/publish/PUBLISH.md) for the listing text, permission justifications, and dashboard disclosures. Submission and approval are handled through the Chrome Web Store; the package command does not upload or publish the extension.
 
 ## Regression fixtures
 
