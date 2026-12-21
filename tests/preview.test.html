@@ -1,0 +1,262 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="img-src 'none'">
+<title>Bubblechrome preview tests</title>
+<pre id="result">Running...</pre>
+<script src="../src/feed-utils.js"></script>
+<script src="../src/settings-utils.js"></script>
+<script src="../src/fountain.js"></script>
+<script>
+  const feed = `<rss xmlns:media="http://search.yahoo.com/mrss/"><channel>
+    <item><title>First &amp; story</title><link>https://example.test/first</link>
+      <category>News</category><description><![CDATA[<p>A <b>safe</b> summary.</p><img src="https://images.example.test/unsafe" onerror="window.previewInjected = true">]]></description>
+      <media:thumbnail url="https://images.example.test/missing-image.jpg"/></item>
+    <item><title>No details</title><link>https://example.test/second</link></item>
+    ${Array.from({ length: 29 }, (_, i) =>
+      `<item><title>Story ${i + 3}</title><link>https://example.test/${i + 3}</link></item>`
+    ).join("")}
+    <item><title>Invalid</title><link>javascript:alert(1)</link></item>
+  </channel></rss>`;
+  globalThis.BubblechromeFeed = {
+    ...BubblechromeFeed,
+    isHomepageUrl: () => true,
+    findFeed: () => ({ url: "https://example.test/feed.xml", type: "rss" })
+  };
+  globalThis.chrome = {
+    storage: {
+      onChanged: { addListener() {} },
+      local: {
+        get(defaults, callback) {
+          callback({ ...defaults, homepageDataConsent: true, excludedDomains: [] });
+        }
+      }
+    },
+    runtime: {
+      sendMessage(message, callback) { callback({ ok: true, text: feed }); }
+    }
+  };
+  if (!new URLSearchParams(location.search).has("manual")) {
+    const animationTest = new URLSearchParams(location.search).has("animation");
+    const headerTest = new URLSearchParams(location.search).has("header");
+    const feedTest = new URLSearchParams(location.search).has("feed");
+    const nativeMatchMedia = window.matchMedia;
+    window.matchMedia = (query) => query === "(prefers-reduced-motion: reduce)"
+      ? { matches: !animationTest, addEventListener() {}, removeEventListener() {} }
+      : nativeMatchMedia.call(window, query);
+    if (animationTest || feedTest) {
+      Object.defineProperty(document, "hidden", { configurable: true, value: false });
+      const Fountain = BubblechromeFountain;
+      globalThis.BubblechromeFountain = class extends Fountain {
+        constructor(...args) {
+          super(...args);
+          globalThis.testFountain = this;
+        }
+      };
+    }
+    if (feedTest) {
+      globalThis.feedIntervals = new Map();
+      const nativeSetInterval = window.setInterval;
+      const nativeClearInterval = window.clearInterval;
+      let nextInterval = -1;
+      window.setInterval = (callback, delay, ...args) => {
+        if (delay !== 180) return nativeSetInterval(callback, delay, ...args);
+        const id = nextInterval--;
+        feedIntervals.set(id, callback);
+        return id;
+      };
+      window.clearInterval = (id) => {
+        if (feedIntervals.has(id)) feedIntervals.delete(id);
+        else nativeClearInterval(id);
+      };
+    }
+    if (headerTest) {
+      globalThis.headerTimeouts = new Map();
+      const nativeSetTimeout = window.setTimeout;
+      const nativeClearTimeout = window.clearTimeout;
+      let nextTimer = -1;
+      window.setTimeout = (callback, delay, ...args) => {
+        if (delay !== 10000) return nativeSetTimeout(callback, delay, ...args);
+        const id = nextTimer--;
+        headerTimeouts.set(id, callback);
+        return id;
+      };
+      window.clearTimeout = (id) => {
+        if (headerTimeouts.has(id)) headerTimeouts.delete(id);
+        else nativeClearTimeout(id);
+      };
+    }
+  }
+</script>
+<script src="../src/content.js"></script>
+<script>
+  (async () => {
+    const result = document.getElementById("result");
+    const assert = (condition, message) => {
+      if (!condition) throw new Error(message);
+    };
+    const shadow = document.getElementById("bubblechrome-extension-host").shadowRoot;
+    const dialog = shadow.querySelector(".preview");
+    const close = () => new Promise((resolve) => {
+      shadow.querySelector(".preview-close").click();
+      setTimeout(resolve, 120);
+    });
+
+    try {
+      if (new URLSearchParams(location.search).has("manual")) return;
+      const first = shadow.querySelector(".bubble");
+      if (new URLSearchParams(location.search).has("feed")) {
+        const stage = shadow.querySelector(".stage");
+        const fountain = globalThis.testFountain;
+        const originalFeedOne = fountain.feedOne.bind(fountain);
+        let feeds = 0;
+        fountain.feedOne = () => { feeds++; originalFeedOne(); };
+        stage.setPointerCapture = () => {};
+        const pointer = (type, pointerType = "mouse", target = stage) => target.dispatchEvent(new PointerEvent(type, {
+          bubbles: true, composed: true, isPrimary: true, pointerId: 7, pointerType, button: 0
+        }));
+        const repeatFeed = () => {
+          assert(feedIntervals.size === 1, "Holding the background should run one repeat timer");
+          feedIntervals.values().next().value();
+        };
+        assert(!shadow.querySelector(".feed"), "The header should not contain a feeding button");
+        pointer("pointerdown", "mouse", first);
+        assert(feeds === 0 && feedIntervals.size === 0, "Bubble interactions should not feed");
+        pointer("pointerdown", "mouse", shadow.querySelector(".restore"));
+        assert(feeds === 0, "Header interactions should not feed");
+        pointer("pointerdown");
+        repeatFeed();
+        assert(feeds === 2, "A mouse hold should feed immediately and repeatedly");
+        pointer("pointerup");
+        assert(feedIntervals.size === 0, "Mouse release should stop feeding");
+        pointer("pointerdown", "touch");
+        repeatFeed();
+        pointer("pointercancel", "touch");
+        assert(feeds === 4 && feedIntervals.size === 0, "Touch cancellation should stop feeding");
+        pointer("pointerdown");
+        pointer("lostpointercapture");
+        assert(feedIntervals.size === 0, "Lost pointer capture should stop feeding");
+        stage.dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true }));
+        assert(feeds === 5 && feedIntervals.size === 0, "Keyboard input should not start feeding");
+        pointer("pointerdown");
+        window.dispatchEvent(new Event("blur"));
+        assert(feedIntervals.size === 0, "Losing window focus should stop feeding");
+        pointer("pointerdown");
+        Object.defineProperty(document, "hidden", { configurable: true, value: true });
+        document.dispatchEvent(new Event("visibilitychange"));
+        assert(feedIntervals.size === 0, "Hiding the page should stop feeding");
+        Object.defineProperty(document, "hidden", { configurable: true, value: false });
+        pointer("pointerdown");
+        shadow.querySelector(".restore").click();
+        assert(feedIntervals.size === 0, "Restoring the original page should stop feeding");
+        result.textContent = "PASS: background hold, pointer release, cancellation, focus, visibility, and cleanup";
+        return;
+      }
+      if (new URLSearchParams(location.search).has("header")) {
+        const header = shadow.querySelector(".header");
+        const restore = shadow.querySelector(".restore");
+        const fireFade = () => {
+          assert(headerTimeouts.size === 1, "Exactly one inactivity timer should be scheduled");
+          const [id, callback] = headerTimeouts.entries().next().value;
+          headerTimeouts.delete(id);
+          callback();
+        };
+        assert(!header.classList.contains("faded"), "Header should initially be visible");
+        fireFade();
+        assert(header.classList.contains("faded") && getComputedStyle(header).pointerEvents === "none",
+          "Header should fade and stop blocking the fountain");
+        shadow.querySelector(".stage").dispatchEvent(new PointerEvent("pointermove", { bubbles: true, composed: true }));
+        assert(!header.classList.contains("faded"), "Pointer movement should reveal header");
+        fireFade();
+        shadow.querySelector(".stage").dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, composed: true, pointerType: "touch" }));
+        assert(!header.classList.contains("faded"), "Touch should reveal header");
+        fireFade();
+        first.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true, composed: true }));
+        assert(!header.classList.contains("faded"), "Keyboard interaction should reveal header");
+        restore.focus();
+        fireFade();
+        assert(getComputedStyle(header).opacity === "1" && getComputedStyle(header).pointerEvents !== "none",
+          "Focused restore button must remain visible and interactive");
+        restore.blur();
+        assert(getComputedStyle(header).pointerEvents === "none", "Header should fade after focus leaves");
+        header.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+        assert(!header.classList.contains("faded"), "Focusing restore should reveal header");
+        restore.click();
+        assert(headerTimeouts.size === 0, "Restoring the original page should clear the fade timer");
+        result.textContent = "PASS: header fade, pointer, touch, keyboard, focus, and timer cleanup";
+        return;
+      }
+      if (new URLSearchParams(location.search).has("animation")) {
+        const fountain = globalThis.testFountain;
+        fountain.stop();
+        const particle = fountain.particles[0];
+        particle.active = true;
+        first.style.visibility = "visible";
+        first.removeAttribute("tabindex");
+        first.focus();
+        first.click();
+        assert(dialog.open, "Preview should open");
+        fountain.lastTime = 100;
+        fountain.tick(117);
+        fountain.stop();
+        assert(fountain.elapsed > 0, "Fountain should animate while the preview is open");
+        await close();
+        assert(shadow.activeElement === first, "Closing should return focus to the bubble");
+        const elapsed = fountain.elapsed;
+        fountain.lastTime = 200;
+        fountain.tick(217);
+        fountain.stop();
+        assert(fountain.elapsed > elapsed, "Fountain should animate after preview closes");
+        shadow.querySelector(".restore").click();
+        result.textContent = "PASS: animation continues during and after preview with focus restored";
+        return;
+      }
+      first.click();
+      assert(dialog.open, "Activating a bubble should open the preview");
+      assert(shadow.querySelector(".preview-title").textContent === "First & story", "Preview should show the article title");
+      assert(shadow.querySelector(".preview-category").textContent === "News", "Preview should show the category");
+      assert(shadow.querySelector(".preview-description").textContent === "A safe summary.", "Preview should show plain-text description");
+      assert(shadow.querySelector(".preview-description").children.length === 0, "Description HTML must not be inserted");
+      assert(!window.previewInjected, "Description markup must not execute");
+      assert(shadow.querySelector(".preview-image").src === "https://images.example.test/missing-image.jpg", "Preview should use the explicit feed image");
+      const link = shadow.querySelector(".preview-link");
+      assert(link.href === "https://example.test/first" && link.target === "_blank" &&
+        link.rel.includes("noopener") && link.rel.includes("noreferrer"), "Preview must expose a safe article link");
+      assert(shadow.activeElement === shadow.querySelector(".preview-close"), "Preview should receive focus");
+      await close();
+      assert(!dialog.open && shadow.activeElement === first, "Closing should return focus to the bubble");
+
+      const second = shadow.querySelectorAll(".bubble")[1];
+      second.click();
+      assert(shadow.querySelector(".preview-image").hidden, "Missing images should be hidden");
+      assert(shadow.querySelector(".preview-category").hidden, "Missing categories should be hidden");
+      assert(shadow.querySelector(".preview-description").textContent === "No description available.", "Missing description should have a fallback");
+      shadow.querySelector(".preview-close").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      await new Promise((resolve) => setTimeout(resolve, 120));
+      assert(!dialog.open, "Escape should close the preview");
+
+      second.click();
+      dialog.dispatchEvent(new MouseEvent("click", { bubbles: true, clientX: -1, clientY: -1 }));
+      await new Promise((resolve) => setTimeout(resolve, 120));
+      assert(!dialog.open, "Clicking the backdrop should close the preview");
+
+      const preventDragClick = (event) => event.preventDefault();
+      second.addEventListener("click", preventDragClick, { capture: true, once: true });
+      second.click();
+      assert(!dialog.open, "A suppressed drag click must not open the preview");
+
+      assert(!shadow.querySelector(".previous, .next, .controls"), "Fountain must not paginate the feed");
+      assert(shadow.querySelectorAll(".bubble").length === 31, "All feed stories should be available without pagination");
+      const lastBubble = shadow.querySelectorAll(".bubble")[30];
+      lastBubble.click();
+      assert(dialog.open && shadow.querySelector(".preview-title").textContent === "Story 31", "Stories beyond the old page limit should open a preview");
+      await close();
+      shadow.querySelector(".restore").click();
+      assert(!document.getElementById("bubblechrome-extension-host"), "Restore should remove the extension UI");
+      result.textContent = "PASS: previews, safe feed text and links, focus, Escape, backdrop, fallbacks, drag suppression, full feed, restore";
+    } catch (error) {
+      shadow.querySelector(".restore").click();
+      result.textContent = `FAIL: ${error.message}`;
+      throw error;
+    }
+  })();
+</script>

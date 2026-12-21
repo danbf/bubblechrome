@@ -1,0 +1,86 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Bubblechrome background tests</title>
+<pre id="result">Running...</pre>
+<script>
+  let handler;
+  let installHandler;
+  let optionsOpened = 0;
+  let consentPreference;
+  const calls = [];
+  globalThis.chrome = {
+    runtime: {
+      id: "bubblechrome-test",
+      onMessage: { addListener(listener) { handler = listener; } },
+      onInstalled: { addListener(listener) { installHandler = listener; } },
+      openOptionsPage() {
+        optionsOpened += 1;
+        return Promise.resolve();
+      }
+    },
+    storage: {
+      local: {
+        get(key, callback) {
+          callback(consentPreference === undefined ? {} : { homepageDataConsent: consentPreference });
+        }
+      }
+    }
+  };
+  window.fetch = async (url, options) => {
+    calls.push({ url, options });
+    if (url.endsWith("/failure")) return new Response("Not found", { status: 404 });
+    if (url.endsWith("/large")) return new Response("x".repeat(2 * 1024 * 1024 + 1));
+    if (url.endsWith("/unsafe-redirect")) {
+      const response = new Response('<rss><channel><item><title>Unsafe</title><link>https://example.test/unsafe</link></item></channel></rss>');
+      Object.defineProperty(response, "url", { value: "javascript:alert(1)" });
+      return response;
+    }
+    return new Response('{"version":"https://jsonfeed.org/version/1.1","items":[]}');
+  };
+</script>
+<script src="../src/background.js"></script>
+<script>
+  (async () => {
+    const result = document.getElementById("result");
+    const assert = (condition, message) => {
+      if (!condition) throw new Error(message);
+    };
+    const message = (url) => ({ type: "BUBBLECHROME_FETCH_FEED", feedUrl: url });
+    const sender = { id: "bubblechrome-test", url: "https://example.test/" };
+    const send = (url) => new Promise((resolve) => {
+      assert(handler(message(url), sender, resolve) === true, "Valid message should be asynchronous");
+    });
+    try {
+      const response = await send("https://example.test/feed.json");
+      assert(response.ok && JSON.parse(response.text).version.endsWith("/1.1"), "Worker should return feed content");
+      installHandler({ reason: "install" });
+      installHandler({ reason: "update" });
+      await Promise.resolve();
+      assert(optionsOpened === 2, "First install and an update missing consent should open privacy settings");
+      consentPreference = false;
+      installHandler({ reason: "update" });
+      consentPreference = true;
+      installHandler({ reason: "update" });
+      await Promise.resolve();
+      assert(optionsOpened === 2, "Updates should not reopen settings after a user has made a consent choice");
+      const options = calls[0].options;
+      assert(options.credentials === "omit" && options.referrerPolicy === "no-referrer" &&
+        options.redirect === "follow" && options.headers.Accept.includes("application/atom+xml") &&
+        options.headers.Accept.includes("application/feed+json"), "Worker must preserve request safety and accept supported formats");
+      assert(!(await send("https://example.test/failure")).ok, "HTTP errors should fail");
+      assert(!(await send("https://example.test/large")).ok, "Oversized bodies should fail");
+      assert(!(await send("https://example.test/unsafe-redirect")).ok, "Unsafe redirect targets should fail");
+      assert(handler(message("https://example.test/feed"), { ...sender, url: "https://example.test/news" }, () => {}) === false,
+        "Section pages cannot request feeds");
+      assert(handler(message("https://example.test/feed"), { ...sender, id: "other-extension" }, () => {}) === false,
+        "Other extensions cannot request feeds");
+      assert(handler(message("javascript:alert(1)"), sender, () => {}) === false,
+        "Unsafe feed URLs are rejected");
+      assert(calls.length === 4, "Rejected feed URLs must not fetch; unsafe redirect is fetched once and rejected safely");
+      result.textContent = "PASS: first-install consent page, background message validation, feed responses, limits, and request privacy";
+    } catch (error) {
+      result.textContent = `FAIL: ${error.message}`;
+      throw error;
+    }
+  })();
+</script>

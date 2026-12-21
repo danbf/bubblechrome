@@ -1,0 +1,8 @@
+div#bubblechrome-extension-host[data-bubblechrome-root="true"] {
+  all: initial !important;
+  position: fixed !important;
+  inset: 0 !important;
+  z-index: 2147483647 !important;
+  display: block !important;
+  visibility: visible !important;
+}

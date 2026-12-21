@@ -1,0 +1,354 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Bubblechrome fountain tests</title>
+<style>.platform { position: absolute; }</style>
+<pre id="result">Running...</pre>
+<div id="stage" style="position: fixed; left: -2000px; width: 800px; height: 400px"></div>
+<script src="../src/fountain.js"></script>
+<script>
+  (() => {
+    const result = document.getElementById("result");
+    const stage = document.getElementById("stage");
+    const nativeMatchMedia = window.matchMedia;
+    window.matchMedia = (query) => query === "(prefers-reduced-motion: reduce)"
+      ? { matches: false, addEventListener() {}, removeEventListener() {} }
+      : nativeMatchMedia.call(window, query);
+    Object.defineProperty(document, "hidden", { configurable: true, value: false });
+    const assert = (condition, message) => {
+      if (!condition) throw new Error(message);
+    };
+
+    try {
+      const first = document.createElement("a");
+      const second = document.createElement("a");
+      first.textContent = "First";
+      second.textContent = "Second";
+      stage.append(first, second);
+      const fountain = new BubblechromeFountain(stage, [first, second], (old) => old.cloneNode(true));
+      fountain.stop();
+      assert(stage.querySelectorAll(".platform").length >= 5 && stage.querySelectorAll(".platform").length <= 7,
+        "Desktop should create five to seven bars");
+      const originalRandom = Math.random;
+      Math.random = () => 0;
+      fountain.createBars();
+      const firstPositions = Array.from(stage.querySelectorAll(".platform"), (bar) => bar.style.left);
+      Math.random = () => 0.9;
+      fountain.createBars();
+      const secondPositions = Array.from(stage.querySelectorAll(".platform"), (bar) => bar.style.left);
+      Math.random = originalRandom;
+      assert(firstPositions.join(",") !== secondPositions.join(","), "Bar positions should vary");
+      stage.style.width = "600px";
+      window.dispatchEvent(new Event("resize"));
+      fountain.stop();
+      assert(stage.querySelectorAll(".platform").length === 6, "Medium screens should create six bars");
+      stage.style.width = "400px";
+      window.dispatchEvent(new Event("resize"));
+      fountain.stop();
+      assert(stage.querySelectorAll(".platform").length === 4, "Small screens should create four bars");
+      for (const bar of stage.querySelectorAll(".platform")) {
+        assert(bar.offsetLeft >= 0 && bar.offsetLeft + bar.offsetWidth <= stage.clientWidth, "Bar should fit horizontally");
+        assert(bar.offsetTop >= 0 && bar.offsetTop + bar.offsetHeight <= stage.clientHeight, "Bar should fit vertically");
+        assert(bar.offsetHeight === 25 && bar.style.backgroundColor, "Mobile bars should have responsive height and color");
+      }
+      stage.style.width = "20px";
+      stage.style.height = "20px";
+      window.dispatchEvent(new Event("resize"));
+      fountain.stop();
+      for (const bar of stage.querySelectorAll(".platform")) {
+        assert(bar.offsetLeft >= 0 && bar.offsetLeft + bar.offsetWidth <= stage.clientWidth, "Bar should fit a tiny stage horizontally");
+        assert(bar.offsetTop >= 0 && bar.offsetTop + bar.offsetHeight <= stage.clientHeight, "Bar should fit a tiny stage vertically");
+      }
+      stage.style.width = "800px";
+      stage.style.height = "400px";
+      window.dispatchEvent(new Event("resize"));
+      fountain.stop();
+      const bar = stage.querySelector(".platform");
+      for (const other of stage.querySelectorAll(".platform")) {
+        if (other !== bar) other.remove();
+      }
+      fountain.elapsed = 2000;
+      const collisionBubble = fountain.particles[0];
+      collisionBubble.active = true;
+      collisionBubble.spawnTime = 0;
+      collisionBubble.x = bar.offsetLeft + bar.offsetWidth / 2;
+      collisionBubble.y = bar.offsetTop - collisionBubble.radius + 1;
+      collisionBubble.vx = 0;
+      collisionBubble.vy = 1;
+      fountain.step(1);
+      assert(collisionBubble.vy < 0, "Bubble should bounce off the regenerated bar");
+      for (const bar of stage.querySelectorAll(".platform")) bar.remove();
+      first.setPointerCapture = () => {};
+      first.hasPointerCapture = () => false;
+      const pointer = (type, x, y, time, pointerType = "mouse") => ({
+        type, currentTarget: first, pointerId: 1, pointerType, isPrimary: true,
+        button: 0, clientX: x, clientY: y, timeStamp: time, preventDefault() {}
+      });
+      collisionBubble.x = 200;
+      collisionBubble.y = 200;
+      fountain.pointerDown(pointer("pointerdown", 200, 200, 1000));
+      fountain.pointerMove(pointer("pointermove", 230, 240, 1050));
+      assert(collisionBubble.x === 230 && collisionBubble.y === 240 && collisionBubble.dragging,
+        "A selected bubble should follow the pointer");
+      fountain.pointerUp(pointer("pointerup", 230, 240, 1100));
+      assert(!collisionBubble.dragging && collisionBubble.vx === 15 && collisionBubble.vy === 20,
+        "A dragged bubble should be released with its movement velocity");
+      assert(!first.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true })),
+        "Dropping must suppress the preview click");
+      fountain.pointerDown(pointer("pointerdown", 230, 240, 2000));
+      fountain.pointerUp(pointer("pointerup", 230, 240, 2250));
+      assert(collisionBubble.vx === 0 && collisionBubble.vy === 0,
+        "A held bubble should drop without bouncing");
+      assert(!first.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true })),
+        "A long hold must not open the preview");
+      fountain.pointerDown(pointer("pointerdown", 230, 240, 3000));
+      fountain.pointerUp(pointer("pointerup", 230, 240, 3050));
+      assert(collisionBubble.vy === -10, "A quick click should give the bubble the original bounce");
+      assert(first.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true })),
+        "A quick click must remain available to open the preview");
+      fountain.pointerDown(pointer("pointerdown", 230, 240, 4000, "touch"));
+      fountain.pointerMove(pointer("pointermove", 250, 270, 4050, "touch"));
+      fountain.pointerUp(pointer("pointerup", 250, 270, 4100, "touch"));
+      assert(collisionBubble.vx === 6 && collisionBubble.vy === 9, "Touch release should use the original throw velocity");
+      first.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+      fountain.pointerDown(pointer("pointerdown", 250, 270, 5000));
+      fountain.pointerUp(pointer("pointercancel", 250, 270, 5010));
+      assert(!fountain.drag && !collisionBubble.dragging, "Cancelled pointers should release the bubble");
+
+      const neighbor = fountain.particles[1];
+      second.setPointerCapture = () => {};
+      second.hasPointerCapture = () => false;
+      for (const bubble of [collisionBubble, neighbor]) {
+        Object.assign(bubble, { active: true, radius: 40, spawnTime: 0, vx: 0, vy: 0, y: 200 });
+      }
+      collisionBubble.x = 200;
+      neighbor.x = 300;
+      fountain.pointerDown(pointer("pointerdown", 200, 200, 6000));
+      fountain.pointerMove(pointer("pointermove", 240, 200, 6050));
+      fountain.step(0);
+      assert(collisionBubble.x === 240 && neighbor.x === 320 && neighbor.vx > 0,
+        "A mouse-dragged bubble should push its neighbor while staying under the pointer");
+      const pushedVelocity = neighbor.vx;
+      fountain.step(0);
+      assert(neighbor.vx === pushedVelocity, "A stationary pointer should not repeatedly add momentum");
+      fountain.pointerUp(pointer("pointerup", 240, 200, 6100));
+      first.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+
+      collisionBubble.x = 300;
+      neighbor.x = 400;
+      collisionBubble.vx = 0;
+      const touchPointer = (type, x, time) => ({
+        ...pointer(type, x, 200, time, "touch"), currentTarget: second
+      });
+      fountain.pointerDown(touchPointer("pointerdown", 400, 7000));
+      fountain.pointerMove(touchPointer("pointermove", 360, 7050));
+      fountain.step(0);
+      assert(neighbor.x === 360 && collisionBubble.x === 280 && collisionBubble.vx < 0,
+        "A touch-dragged bubble should push a neighbor appearing earlier in particle order");
+      fountain.pointerUp(touchPointer("pointerup", 360, 7100));
+      second.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+
+      collisionBubble.x = 200;
+      neighbor.x = 240;
+      neighbor.vx = 0;
+      fountain.pointerDown(pointer("pointerdown", 200, 200, 8000));
+      fountain.pointerMove(pointer("pointermove", 240, 200, 8050));
+      fountain.step(0);
+      assert(collisionBubble.x === 240 && neighbor.x === 320 && neighbor.vx > 0,
+        "Coincident bubbles should separate in the direction of the drag");
+      fountain.pointerUp(pointer("pointerup", 240, 200, 8100));
+      first.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+
+      delete first.setPointerCapture;
+      delete first.hasPointerCapture;
+      delete second.setPointerCapture;
+      delete second.hasPointerCapture;
+      fountain.elapsed = 2000;
+      for (const particle of fountain.particles) {
+        particle.active = true;
+        particle.spawnTime = 0;
+        particle.vx = 0;
+        particle.vy = 0;
+      }
+
+      const particle = fountain.particles[0];
+      particle.x = 800 - particle.radius + 1;
+      particle.y = 100;
+      particle.vx = 2;
+      fountain.step(1);
+      assert(first.isConnected && particle.vx < 0, "Upper right wall should bounce the bubble");
+
+      particle.x = 800 - particle.radius + 1;
+      particle.y = 400 - particle.radius;
+      particle.vx = 2;
+      particle.vy = 0;
+      fountain.step(1);
+      assert(!first.isConnected && stage.children.length === 1, "Lower right bubble should be removed");
+      assert(fountain.pending.length === 1, "Removed article should be queued");
+
+      fountain.lastTime = 100;
+      fountain.elapsed = fountain.nextSpawnTime - 100;
+      fountain.tick(117);
+      fountain.stop();
+      assert(stage.children.length === 1, "Replacement should not appear before its automatic interval");
+
+      fountain.lastTime = 200;
+      fountain.elapsed = fountain.nextSpawnTime - 1;
+      Math.random = () => 0;
+      fountain.tick(217);
+      Math.random = originalRandom;
+      fountain.stop();
+      assert(stage.children.length === 2, "Automatic feeding should replace an exited bubble");
+      assert(stage.firstElementChild !== first, "Replacement should be a fresh bubble");
+      assert(stage.firstElementChild.textContent === "First", "Replacement should retain the article");
+      assert(stage.lastElementChild === second, "Replacement should preserve feed order");
+
+      const beforeAutomaticCycle = stage.firstElementChild;
+      fountain.lastTime = 300;
+      fountain.elapsed = fountain.nextSpawnTime - 1;
+      Math.random = () => 0;
+      fountain.tick(317);
+      Math.random = originalRandom;
+      fountain.stop();
+      assert(!beforeAutomaticCycle.isConnected && stage.children.length === 2,
+        "Automatic feeding should continue without a wall exit");
+
+      const beforeCycle = Array.from(stage.children);
+      Math.random = () => 0;
+      fountain.feedOne();
+      Math.random = originalRandom;
+      fountain.stop();
+      assert(stage.children.length === 2 && fountain.pending.length === 0, "Feeding must stay bounded");
+      assert(!beforeCycle[0].isConnected && stage.firstElementChild !== beforeCycle[0], "A fresh bubble should spawn without a wall exit");
+      assert(stage.firstElementChild.textContent === "First" && stage.lastElementChild.textContent === "Second", "Feeding should preserve feed order");
+
+      const pausedBubble = stage.firstElementChild;
+      fountain.focused = true;
+      fountain.lastTime = 400;
+      fountain.tick(417);
+      fountain.stop();
+      fountain.focused = false;
+      assert(pausedBubble.isConnected, "A focused fountain should not replace bubbles");
+
+      Object.defineProperty(document, "hidden", { configurable: true, value: true });
+      document.dispatchEvent(new Event("visibilitychange"));
+      assert(fountain.frame === null && fountain.suspended === true, "A hidden tab should stop the frame and remain suspended");
+      Object.defineProperty(document, "hidden", { configurable: true, value: false });
+      fountain.focused = true;
+      document.dispatchEvent(new Event("visibilitychange"));
+      assert(fountain.suspended === false && fountain.focused === false && fountain.frame !== null, "Selecting a hidden tab again should clear suspension and restart animation");
+      fountain.stop();
+      fountain.focused = true;
+      window.dispatchEvent(new Event("focus"));
+      assert(fountain.focused === false && fountain.frame !== null, "Selecting the Chrome window should restart animation without a click");
+      fountain.stop();
+      fountain.focused = true;
+      window.dispatchEvent(new Event("pageshow"));
+      assert(fountain.focused === false && fountain.frame !== null, "Restoring a browser page should restart animation");
+      fountain.stop();
+
+      fountain.previewOpen = true;
+      fountain.previewBubble = pausedBubble;
+      fountain.focused = true;
+      fountain.lastTime = 500;
+      const beforePreview = fountain.elapsed;
+      fountain.tick(517);
+      fountain.stop();
+      assert(fountain.elapsed > beforePreview, "Animation should continue while a preview is open");
+      assert(pausedBubble.isConnected, "The previewed bubble should not be replaced");
+      const protectedParticle = fountain.particles.find((item) => item.element === pausedBubble);
+      protectedParticle.x = 800 - protectedParticle.radius + 1;
+      protectedParticle.y = 400 - protectedParticle.radius;
+      protectedParticle.vx = 2;
+      protectedParticle.vy = 0;
+      fountain.step(1);
+      assert(pausedBubble.isConnected && protectedParticle.vx < 0, "The previewed bubble should bounce instead of exiting");
+      fountain.previewOpen = false;
+      fountain.previewBubble = null;
+      fountain.focused = false;
+      fountain.lastTime = 600;
+      const afterPreview = fountain.elapsed;
+      fountain.tick(617);
+      fountain.stop();
+      assert(fountain.elapsed > afterPreview, "Animation should continue after the preview closes");
+
+      fountain.removeBubble(fountain.particles[0]);
+      fountain.removeBubble(fountain.particles[0]);
+      assert(fountain.particles.length === 0 && fountain.pending.length === 2, "All bubbles can exit");
+      fountain.start();
+      assert(fountain.frame !== null, "Animation must continue while replacements are pending");
+      fountain.stop();
+
+      fountain.motion.removeEventListener("change", fountain.onMotionChange);
+      fountain.motion = { matches: true, removeEventListener() {} };
+      fountain.reset();
+      for (const bar of stage.querySelectorAll(".platform")) bar.remove();
+      assert(stage.children.length === 2 && fountain.pending.length === 0, "Reduced motion should restore queued articles");
+      assert(!stage.firstElementChild.style.transform, "Reduced motion should not animate bubbles");
+      const beforeReducedFeed = stage.firstElementChild;
+      Math.random = () => 0;
+      fountain.feedOne();
+      Math.random = originalRandom;
+      assert(!beforeReducedFeed.isConnected && stage.children.length === 2 &&
+        !stage.firstElementChild.style.transform && !stage.firstElementChild.style.width,
+        "Feeding in reduced motion should replace a bubble without animating it");
+      fountain.destroy();
+      const afterDestroy = stage.children.length;
+      window.dispatchEvent(new Event("resize"));
+      assert(stage.children.length === afterDestroy, "Destroyed fountain should not respond to resize");
+
+      stage.replaceChildren();
+      const batchBubbles = Array.from({ length: 6 }, (_, index) => {
+        const bubble = document.createElement("a");
+        bubble.textContent = `Story ${index + 1}`;
+        stage.append(bubble);
+        return bubble;
+      });
+      const batchFountain = new BubblechromeFountain(stage, batchBubbles.slice(), (old) => old.cloneNode(true));
+      batchFountain.stop();
+      for (const bar of stage.querySelectorAll(".platform")) bar.remove();
+      for (const bubble of batchFountain.particles) bubble.active = true;
+      Math.random = () => 0.999;
+      for (let i = 0; i < 5; i++) batchFountain.feedOne();
+      Math.random = originalRandom;
+      batchFountain.stop();
+      assert(stage.children.length === 6, "A full batch must respect the capacity");
+      assert(batchBubbles.some((bubble) => !bubble.isConnected), "Feeding should recreate bubbles");
+      assert(Array.from(stage.children).map((bubble) => bubble.textContent).join(",") ===
+        "Story 1,Story 2,Story 3,Story 4,Story 5,Story 6", "Batches should retain all stories in feed order");
+      batchFountain.destroy();
+
+      stage.replaceChildren();
+      const fullArticles = Array.from({ length: 51 }, (_, index) => `Story ${index + 1}`);
+      const initialBubbles = fullArticles.slice(0, 50).map((title) => {
+        const bubble = document.createElement("button");
+        bubble.className = "bubble";
+        bubble.textContent = title;
+        stage.append(bubble);
+        return bubble;
+      });
+      const cappedFountain = new BubblechromeFountain(
+        stage,
+        initialBubbles,
+        (old, article) => article ? Object.assign(document.createElement("button"), { className: "bubble", textContent: article }) : old.cloneNode(true),
+        fullArticles
+      );
+      cappedFountain.stop();
+      assert(cappedFountain.bubbles.length === 50, "Initial bubbles should be capped at 50");
+      assert(stage.querySelectorAll(".bubble").length === 50, "The initial stage should contain 50 bubbles");
+      assert(Array.from(stage.querySelectorAll(".bubble")).every((bubble, index) => bubble.textContent === `Story ${index + 1}`),
+        "The first 50 articles should remain in feed order");
+      const firstParticle = cappedFountain.particles[0];
+      cappedFountain.removeBubble(firstParticle);
+      cappedFountain.spawnReplacement();
+      assert(stage.textContent.includes("Story 51"), "Feeding should advance to article 51");
+      cappedFountain.removeBubble(cappedFountain.particles.find((particle) => particle.element.textContent !== "Story 51"));
+      cappedFountain.spawnReplacement();
+      assert(stage.textContent.includes("Story 1"), "Feeding should eventually cycle back to article 1");
+      cappedFountain.destroy();
+      result.textContent = "PASS: tab/window resume, 50-bubble cap, drag collisions, dropping, clicks, touch, cancellation, randomized bars, resize, collision, spawning, focus, reduced motion";
+    } catch (error) {
+      result.textContent = `FAIL: ${error.message}`;
+      throw error;
+    }
+  })();
+</script>

@@ -1,0 +1,394 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="img-src 'none'">
+<title>Bubblechrome feed tests</title>
+<pre id="result">Running...</pre>
+<script src="../src/feed-utils.js"></script>
+<script src="../src/settings-utils.js"></script>
+<script src="../src/fountain.js"></script>
+<script>
+  const result = document.getElementById("result");
+  const assert = (condition, message) => {
+    if (!condition) throw new Error(message);
+  };
+  globalThis.feedAssert = assert;
+  const pageUrl = "https://example.test/?q=1";
+  const feedUrl = "https://example.test/feeds/source.xml";
+  const rss = `<rss><channel><item><title>RSS story</title><link>/rss-story</link>
+    <description><![CDATA[<b>RSS summary</b>]]></description></item></channel></rss>`;
+  const yahooRss = `<rss xmlns:media="http://search.yahoo.com/mrss/"><channel><item>
+    <title>Yahoo News story</title><link>https://www.yahoo.com/news/story.html</link>
+    <description><![CDATA[Yahoo News summary]]></description>
+    <media:content url="https://media.zenfs.com/example.jpg" medium="image" type="image/jpeg"/>
+    </item></channel></rss>`;
+  const atom = `<feed xmlns="http://www.w3.org/2005/Atom" xml:base="/news/">
+    <entry><title>Atom story</title><link rel="self" href="/not-article"/>
+    <link href="story"/><summary type="html">&lt;b&gt;Atom summary&lt;/b&gt;</summary>
+    <category term="World"/><link rel="enclosure" type="image/jpeg" href="image.jpg"/></entry>
+    <entry><title>Bad</title><link href="javascript:alert(1)"/></entry></feed>`;
+  const json = JSON.stringify({
+    version: "https://jsonfeed.org/version/1.1",
+    items: [
+      { title: "JSON story", url: "/json-story", content_html: "<b>JSON summary</b>",
+        tags: ["Technology"], image: "/image.jpg" },
+      { title: "Bad", url: "javascript:alert(1)" }
+    ]
+  });
+  const scenario = new URLSearchParams(location.search).get("scenario") || "fallback";
+  const requests = [];
+  let homepageChecks = 0;
+  let storageChangeListener = null;
+  globalThis.feedRequests = requests;
+  globalThis.feedScenario = scenario;
+  globalThis.feedFixtureFailure = null;
+  let failure = globalThis.feedFixtureFailure;
+  try {
+    const makeDocument = (html) => new DOMParser().parseFromString(html, "text/html");
+    const discovered = BubblechromeFeed.findFeed(makeDocument(
+      `<link rel="ALTERNATE" type="application/atom+xml; charset=utf-8" href="/atom">
+       <link rel="alternate" type="application/rss+xml" title="RSS" href="/rss.xml">`
+    ), pageUrl);
+    assert(discovered.type === "rss" && discovered.url === "https://example.test/rss.xml", "RSS title preference should remain");
+    const atomLink = BubblechromeFeed.findFeed(makeDocument(
+      '<link rel="alternate" type="APPLICATION/ATOM+XML; charset=utf-8" href="/atom">'
+    ), pageUrl);
+    assert(atomLink.type === "atom" && atomLink.url === "https://example.test/atom", "Atom discovery should accept MIME parameters");
+    const jsonLink = BubblechromeFeed.findFeed(makeDocument(
+      '<link rel="alternate" type="application/feed+json" href="/feed.json">'
+    ), pageUrl);
+    assert(jsonLink.type === "json", "JSON Feed should be discoverable");
+    const invalidLink = BubblechromeFeed.findFeed(makeDocument(
+      '<link rel="alternate" type="application/rss+xml" href="javascript:alert(1)">'
+    ), pageUrl);
+    assert(invalidLink && invalidLink.url === null, "Invalid declared links must not trigger guesses");
+    assert(BubblechromeFeed.findFeed(makeDocument('<link rel="alternate" type="text/html" href="/rss">'), pageUrl) === null,
+      "HTML alternate is not a feed");
+    assert(!BubblechromeFeed.isHomepageUrl("https://example.test/section") &&
+      BubblechromeFeed.isHomepageUrl(pageUrl), "Only root pages are eligible");
+    const paths = BubblechromeFeed.fallbackFeeds(pageUrl).map((feed) => new URL(feed.url).pathname).join(",");
+    assert(paths === "/feed,/rss,/rss.xml,/feed.xml,/atom.xml,/feed.json", "Fallback paths should match the agreed order");
+    const wordpressDocument = makeDocument('<meta name="generator" content="WordPress 6.8"><link rel="https://api.w.org/" href="https://example.test/wp-json/">');
+    assert(BubblechromeFeed.isWordPress(wordpressDocument), "WordPress generator and API markers should be detected");
+    const wordpressPaths = BubblechromeFeed.fallbackFeeds(pageUrl, wordpressDocument)
+      .map((feed) => feed.url.replace("https://example.test", ""));
+    assert(wordpressPaths.slice(0, 6).join(",") === "/feed/,/?feed=rss2,/feed/atom/,/feed/rdf/,/feed/rss/,/feed",
+      "WordPress pretty and plain permalink paths should come first");
+    const rssWithEmbeddedImage = `<rss><channel><item><title>WordPress image</title><link>/wordpress-image</link>
+      <description><![CDATA[<div class="feat-image"><img src="https://9to5mac.com/wp-content/uploads/example.jpg?quality=82&#038;strip=all&#038;w=1600" /></div><p>Story text</p>]]></description></item></channel></rss>`;
+    const parsedEmbeddedImage = BubblechromeFeed.parseFeed(rssWithEmbeddedImage, feedUrl, "rss");
+    assert(parsedEmbeddedImage.length === 1 && parsedEmbeddedImage[0].image ===
+      "https://9to5mac.com/wp-content/uploads/example.jpg?quality=82&strip=all&w=1600",
+      "WordPress RSS descriptions containing featured images should provide preview images");
+
+    const rssWithContentEncoded = `<rss xmlns:content="http://purl.org/rss/1.0/modules/content/"><channel>
+      <item><title>WordPress content image</title><link>/wp-content-image</link>
+      <description>Summary only</description>
+      <content:encoded><![CDATA[<p><img src="https://engineering.fb.com/wp-content/uploads/2026/12/featured.png?resize=1024,461" /></p>]]></content:encoded>
+      </item></channel></rss>`;
+    const squarespaceRss = `<rss xmlns:media="http://www.rssboard.org/media-rss"><channel><item>
+      <title>Ben Evans Square</title><link>https://www.ben-evans.com/benedictevans/2026/9/3/test</link>
+      <media:content type="image/webp" url="https://images.squarespace-cdn.com/content/v1/test/featured.webp?format=1500w" medium="image" isDefault="true" width="1500" height="844" /></item></channel></rss>`;
+    const parsedSquarespace = BubblechromeFeed.parseFeed(squarespaceRss, feedUrl, "rss");
+    assert(parsedSquarespace.length === 1 && parsedSquarespace[0].image ===
+      "https://images.squarespace-cdn.com/content/v1/test/featured.webp?format=1500w",
+      "Squarespace media:content should provide article preview thumbnails");
+
+    const parsedContentEncoded = BubblechromeFeed.parseFeed(rssWithContentEncoded, feedUrl, "rss");
+    assert(parsedContentEncoded.length === 1 && parsedContentEncoded[0].image ===
+      "https://engineering.fb.com/wp-content/uploads/2026/12/featured.png?resize=1024,461",
+      "WordPress content:encoded images should provide preview thumbnails");
+
+    const mashableEncodedRss = `<rss xmlns:content="http://purl.org/rss/1.0/modules/content/"><channel><item>
+      <title>Mashable story</title><link>https://mashable.com/article/test</link>
+      <description>Summary</description><content:encoded><![CDATA[<p><img src="https://helios-i.mashable.com/imagery/articles/test/hero-image.jpg" /></p>]]></content:encoded>
+      </item></channel></rss>`;
+    const parsedMashableEncoded = BubblechromeFeed.parseFeed(mashableEncodedRss, feedUrl, "rss");
+    assert(parsedMashableEncoded.length === 1 && parsedMashableEncoded[0].image === "https://helios-i.mashable.com/imagery/articles/test/hero-image.jpg",
+      "Mashable content:encoded hero images should be used");
+
+    const parsedRss = BubblechromeFeed.parseFeed(rss, feedUrl, "rss");
+    assert(parsedRss.length === 1 && parsedRss[0].link === "https://example.test/rss-story" &&
+      parsedRss[0].description === "RSS summary", "RSS should parse as before");
+    const businessInsiderAtom = `<feed xmlns="http://www.w3.org/2005/Atom"><title>All Content</title>
+      <entry><title>Divorce Christmas traditions</title>
+      <link href="https://www.businessinsider.com/reclaiming-christmas-traditions-after-divorce-2026-12"/> 
+      <media:thumbnail xmlns:media="http://search.yahoo.com/mrss/" url="https://i.insider.com/example?format=jpeg"/></entry></feed>`;
+    const parsedBusinessInsider = BubblechromeFeed.parseFeed(businessInsiderAtom, feedUrl, "rss");
+    assert(parsedBusinessInsider.length === 1 && parsedBusinessInsider[0].title === "Divorce Christmas traditions" &&
+      parsedBusinessInsider[0].image === "https://i.insider.com/example?format=jpeg",
+      "Business Insider's RSS-declared endpoint should safely fall back to Atom parsing and media thumbnails");
+
+    const seekingAlpha = `<rss><channel><item><title>Seeking Alpha story</title><link>https://seekingalpha.com/article/4979220-test</link><guid>4979220</guid><category type="symbol">SOOBF</category></item></channel></rss>`;
+    const parsedSeekingAlpha = BubblechromeFeed.parseFeed(seekingAlpha, feedUrl, "rss");
+    assert(parsedSeekingAlpha.length === 1 && parsedSeekingAlpha[0].image === null,
+      "Seeking Alpha entries without feed media should remain title-only");
+
+    const parsedYahoo = BubblechromeFeed.parseFeed(yahooRss, "https://news.yahoo.com/rss/", "rss");
+    assert(parsedYahoo.length === 1 && parsedYahoo[0].title === "Yahoo News story" &&
+      parsedYahoo[0].link === "https://www.yahoo.com/news/story.html" &&
+      parsedYahoo[0].image === "https://media.zenfs.com/example.jpg",
+      "Yahoo News RSS entries should preserve story links and media thumbnails");
+
+    const youtubeAtom = `<feed xmlns="http://www.w3.org/2005/Atom" xmlns:yt="http://www.youtube.com/xml/schemas/2015" xmlns:media="http://search.yahoo.com/mrss/"><entry>
+      <title>YouTube video</title><link rel="alternate" href="https://www.youtube.com/watch?v=abc123"/><yt:videoId>abc123</yt:videoId>
+      <media:group><media:thumbnail url="https://i.ytimg.com/vi/abc123/hqdefault.jpg" width="480" height="360"/><media:description>Video description</media:description></media:group></entry></feed>`;
+    const parsedYouTube = BubblechromeFeed.parseFeed(youtubeAtom, feedUrl, "atom");
+    assert(parsedYouTube.length === 1 && parsedYouTube[0].link === "https://www.youtube.com/watch?v=abc123" &&
+      parsedYouTube[0].image === "https://i.ytimg.com/vi/abc123/hqdefault.jpg",
+      "YouTube Atom entries should preserve thumbnails and video links");
+
+    const mashableRss = `<rss xmlns:media="http://search.yahoo.com/mrss/" version="2.0"><channel><item>
+      <title>Mashable story</title><link>https://mashable.com/article/test</link>
+      <description><![CDATA[<p><img src="https://helios-i.mashable.com/imagery/articles/test/hero-image.jpg" /></p>]]></description>
+      <media:thumbnail url="https://helios-i.mashable.com/imagery/articles/test/hero-image.jpg" width="1200" height="800"/></item></channel></rss>`;
+    const parsedMashable = BubblechromeFeed.parseFeed(mashableRss, feedUrl, "rss");
+    assert(parsedMashable.length === 1 && parsedMashable[0].image === "https://helios-i.mashable.com/imagery/articles/test/hero-image.jpg",
+      "Mashable RSS should expose media or description thumbnails");
+
+    const redditAtom = `<feed xmlns="http://www.w3.org/2005/Atom" xmlns:media="http://search.yahoo.com/mrss/"><entry>
+      <title>Reddit post</title><link rel="alternate" href="https://www.reddit.com/r/test/comments/123/post/"/>
+      <category term="test"/><media:thumbnail url="https://i.redd.it/example.jpg"/></entry></feed>`;
+    const parsedReddit = BubblechromeFeed.parseFeed(redditAtom, feedUrl, "atom");
+    assert(parsedReddit.length === 1 && parsedReddit[0].link === "https://www.reddit.com/r/test/comments/123/post/" &&
+      parsedReddit[0].image === "https://i.redd.it/example.jpg",
+      "Reddit Atom entries should preserve thumbnails and subreddit links");
+
+    const parsedAtom = BubblechromeFeed.parseFeed(atom, feedUrl, "atom");
+    assert(parsedAtom.length === 1 && parsedAtom[0].link === "https://example.test/news/story" &&
+      parsedAtom[0].image === "https://example.test/news/image.jpg" &&
+      parsedAtom[0].description === "Atom summary" && parsedAtom[0].category === "World",
+      "Atom should handle relative links, xml:base, images, descriptions, and unsafe URLs");
+    const parsedJson = BubblechromeFeed.parseFeed(json, feedUrl, "json");
+    assert(parsedJson.length === 1 && parsedJson[0].link === "https://example.test/json-story" &&
+      parsedJson[0].image === "https://example.test/image.jpg" &&
+      parsedJson[0].description === "JSON summary" && parsedJson[0].category === "Technology",
+      "JSON Feed should handle images, HTML text, relative links, and unsafe URLs");
+    const jsonV1 = JSON.stringify({ version: "https://jsonfeed.org/version/1",
+      items: [{ title: "Version one", external_url: "/outside", content_text: "<literal>",
+        attachments: [{ mime_type: "image/png", url: "/attachment.png" }] }] });
+    const oldJson = BubblechromeFeed.parseFeed(jsonV1, feedUrl, "json");
+    assert(oldJson.length === 1 && oldJson[0].description === "<literal>" &&
+      oldJson[0].image === "https://example.test/attachment.png",
+      "JSON Feed 1.0 should preserve plain text and attachment images");
+    for (const body of [rss, atom, json]) assert(BubblechromeFeed.parseFeed(body, feedUrl).length === 1, "Fallback format detection");
+    assert(BubblechromeFeed.parseFeed("<html><body>Not a feed</body></html>", feedUrl).length === 0, "HTML must not be accepted as a feed");
+    assert(BubblechromeFeed.parseFeed('{"items":[]}', feedUrl).length === 0, "Arbitrary JSON must not be accepted");
+    assert(BubblechromeFeed.parseFeed("<!DOCTYPE rss><rss/>", feedUrl).length === 0, "DOCTYPE feeds are rejected");
+    assert(BubblechromeFeed.parseFeed("x".repeat(BubblechromeFeed.MAX_FEED_BYTES + 1), feedUrl).length === 0, "Oversized feeds are rejected");
+    assert(BubblechromeFeed.findHomepageAdapter("https://www.buzzfeed.com/") === "buzzfeed", "BuzzFeed homepage should use its explicit adapter");
+    assert(BubblechromeFeed.findHomepageAdapter("https://www.huffpost.com/") === "huffpost", "HuffPost homepage should use its explicit adapter");
+    assert(BubblechromeFeed.findHomepageAdapter("https://tasty.co/") === "tasty", "Tasty homepage should use its explicit adapter");
+    assert(BubblechromeFeed.findHomepageAdapter("https://seekingalpha.com/") === "seekingalpha", "Seeking Alpha homepage should use its explicit feed adapter");
+    assert(BubblechromeFeed.findHomepageAdapter("https://mashable.com/") === "mashable", "Mashable homepage should use its explicit RSS feed");
+    assert(BubblechromeFeed.findHomepageAdapter("https://www.youtube.com/") === "youtube", "YouTube root should use its channel feed adapter");
+    assert(BubblechromeFeed.isHomepageUrl("https://www.youtube.com/channel/UC_x5XG1OV2P6uZZ5FSM9Ttw"),
+      "YouTube channel pages should be eligible for channel feed discovery");
+    const youtubeDocument = makeDocument('<link rel="canonical" href="https://www.youtube.com/channel/UC_x5XG1OV2P6uZZ5FSM9Ttw"><title>YouTube</title>');
+    const youtubeFeeds = BubblechromeFeed.findYouTubeChannelFeeds(youtubeDocument, "https://www.youtube.com/");
+    assert(youtubeFeeds[0].url === "https://www.youtube.com/feeds/videos.xml?channel_id=UC_x5XG1OV2P6uZZ5FSM9Ttw",
+      "YouTube channel canonical URL should produce the native video Atom feed");
+    const samcracDocument = makeDocument('<link rel="canonical" href="https://www.youtube.com/channel/UCtn2hU9HKYQAgDtwrhux7Sw"><scr' + 'ipt>{"browseId":"UCtn2hU9HKYQAgDtwrhux7Sw","channelId":"UCtn2hU9HKYQAgDtwrhux7Sw"}</scr' + 'ipt>');
+    const samcracFeeds = BubblechromeFeed.findYouTubeChannelFeeds(samcracDocument, "https://www.youtube.com/@Samcrac");
+    assert(samcracFeeds[0].url === "https://www.youtube.com/feeds/videos.xml?channel_id=UCtn2hU9HKYQAgDtwrhux7Sw",
+      "Samcrac handle page should resolve to its own channel Atom feed");
+    assert(BubblechromeFeed.findHomepageAdapter("https://www.tmz.com/") === "tmz", "TMZ homepage should use its card-image adapter");
+    assert(BubblechromeFeed.findHomepageAdapter("https://www.reddit.com/") === "reddit", "Reddit homepage should use its explicit popular feed");
+    assert(BubblechromeFeed.findHomepageAdapter("https://www.yahoo.com/") === "yahoo" &&
+      BubblechromeFeed.findHomepageAdapter("https://yahoo.com/") === "yahoo",
+      "Yahoo root homepages should use the Yahoo News RSS adapter");
+    assert(BubblechromeFeed.findHomepageAdapter("https://example.test/") === null, "Unknown hosts should not use an adapter");
+    const squarespaceDocument = makeDocument('<meta name="squarespace-platform"><a href="/benedictevans">Essays</a><a href="/news">News</a>');
+    assert(BubblechromeFeed.isSquarespace(squarespaceDocument), "Squarespace marker should be detected");
+    const squareFeeds = BubblechromeFeed.findSquarespaceCollectionFeeds(squarespaceDocument, "https://www.ben-evans.com/");
+    assert(squareFeeds[0].url === "https://www.ben-evans.com/benedictevans?format=rss",
+      "Ben Evans Squarespace collection should be the highest-priority ?format=rss candidate");
+    const directory = '<html><body><a href="/index.xml">Latest</a></body></html>';
+    assert(BubblechromeFeed.findBuzzFeedDirectoryFeed(directory, "https://www.buzzfeed.com/rss") === "https://www.buzzfeed.com/index.xml",
+      "BuzzFeed RSS directory should resolve index.xml");
+    const tasty = '<html><head><scr' + 'ipt type="application/ld+json">{"name":"Creamy Lemon Chicken","url":"https://tasty.co/recipe/creamy-lemon-chicken","thumbnailUrl":"https://img.buzzfeed.com/tasty.jpg"}</scr' + 'ipt></head><body><a href="/recipe/hearty-zuppa-toscana"><img src="https://img.buzzfeed.com/zuppa.jpg"><span>Hearty Zuppa Toscana</span></a></body></html>';
+    const tastyArticles = BubblechromeFeed.parseTastyHomepage(tasty, "https://tasty.co/");
+    assert(tastyArticles.some((article) => article.title === "Creamy Lemon Chicken" &&
+      article.link === "https://tasty.co/recipe/creamy-lemon-chicken" && article.image === "https://img.buzzfeed.com/tasty.jpg"),
+      "Tasty JSON-LD recipe cards should provide titles, links, and thumbnails");
+
+    const tmz = `<html><body><article><a href="/2026/12/19/jay-sremm-shot-waffle-house/"><img src="https://imagez.tmz.com/image/b8/16by9/2026/12/19/b8cfd629994c4ef6a27b26ea657861fd_xl.jpg" alt="Jay Sremm"><span>Jay Sremm shot outside Waffle House</span></a></article></body></html>`;
+    const tmzArticles = BubblechromeFeed.parseTmzHomepage(tmz, "https://www.tmz.com/");
+    assert(tmzArticles.length === 1 && tmzArticles[0].title && tmzArticles[0].link === "https://www.tmz.com/2026/12/19/jay-sremm-shot-waffle-house/" &&
+      tmzArticles[0].image === "https://imagez.tmz.com/image/b8/16by9/2026/12/19/b8cfd629994c4ef6a27b26ea657861fd_xl.jpg",
+      "TMZ homepage cards should map articles to imagez thumbnails");
+
+    const huffpost = `<div class="zone"><div class="zone__title">POLITICS</div><div class="zone__content">
+      <article class="card"><a class="card__headline" href="/entry/example_n_123"><div class="card__headline__text">HuffPost story</div></a>
+      <picture><img src="https://img.huffingtonpost.com/asset/example.jpeg?ops=320_180"></picture></article></div></div>`;
+    const huffArticles = BubblechromeFeed.parseHuffPostHomepage(huffpost, "https://www.huffpost.com/");
+    assert(huffArticles.length === 1 && huffArticles[0].title === "HuffPost story" &&
+      huffArticles[0].category === "POLITICS" && huffArticles[0].link === "https://www.huffpost.com/entry/example_n_123",
+      "HuffPost homepage cards should produce articles");
+  } catch (error) {
+    globalThis.feedFixtureFailure = error;
+  }
+  const realFeed = BubblechromeFeed;
+  const realSettings = BubblechromeSettings;
+  globalThis.BubblechromeSettings = {
+    ...realSettings,
+    isExcludedDomain(hostname, domains) {
+      return realSettings.isExcludedDomain(
+        scenario === "excluded" ? "example.test" : hostname,
+        domains
+      );
+    }
+  };
+  globalThis.BubblechromeFeed = {
+    ...realFeed,
+    isHomepageUrl: () => {
+      homepageChecks += 1;
+      return scenario !== "section";
+    },
+    findHomepageAdapter: () => {
+      if (scenario === "buzzfeed") return "buzzfeed";
+      if (scenario === "huffpost") return "huffpost";
+      if (scenario === "tasty") return "tasty";
+      if (scenario === "yahoo" || scenario === "yahoo-failure" ||
+          scenario === "consent-revoked" || scenario === "revoke-after-render") return "yahoo";
+      if (scenario === "yahoo" || scenario === "yahoo-failure") return "yahoo";
+      return null;
+    },
+    findFeed: () => {
+      if (scenario === "declared-atom") return { url: "https://example.test/declared", type: "atom" };
+      if (scenario === "declared-json") return { url: "https://example.test/declared", type: "json" };
+      if (scenario === "declared-failure" || scenario === "declared-empty") return { url: "https://example.test/declared", type: "rss" };
+      if (scenario === "declared-invalid") return { url: null, type: "rss" };
+      return null;
+    },
+    fallbackFeeds: () => scenario === "buzzfeed" || scenario === "huffpost" || scenario === "tasty" ||
+      scenario === "yahoo" || scenario === "yahoo-failure" ||
+      scenario === "consent-revoked" || scenario === "revoke-after-render"
+      ? [] : realFeed.fallbackFeeds(pageUrl),
+    parseTastyHomepage: () => scenario === "tasty"
+      ? [{ title: "Creamy Lemon Chicken", link: "https://tasty.co/recipe/creamy-lemon-chicken", image: "https://img.buzzfeed.com/tasty.jpg", category: "Recipe", description: "" }]
+      : realFeed.parseTastyHomepage(document.documentElement.outerHTML, pageUrl),
+    parseHuffPostHomepage: () => scenario === "huffpost"
+      ? [{ title: "HuffPost story", link: "https://www.huffpost.com/entry/example", image: null, category: "POLITICS", description: "" }]
+      : realFeed.parseHuffPostHomepage(document.documentElement.outerHTML, pageUrl)
+  };
+  globalThis.chrome = {
+    storage: {
+      onChanged: {
+        addListener(listener) { storageChangeListener = listener; }
+      },
+      local: {
+        get(defaults, callback) {
+          if (scenario === "storage-error") {
+            chrome.runtime.lastError = { message: "storage unavailable" };
+            callback(defaults);
+            delete chrome.runtime.lastError;
+            return;
+          }
+          callback({
+            ...defaults,
+            homepageDataConsent: scenario !== "no-consent",
+            excludedDomains: scenario === "excluded" ? ["example.test"] : []
+          });
+        }
+      }
+    },
+    runtime: {
+      sendMessage(message, callback) {
+        requests.push(message.feedUrl);
+        assert(message.type === "BUBBLECHROME_FETCH_FEED", "Correct background message type");
+        if (scenario === "buzzfeed" && message.feedUrl === "https://www.buzzfeed.com/rss")
+          return callback({ ok: true, text: '<html><body><a href="/index.xml">Latest</a></body></html>' });
+        if (scenario === "buzzfeed" && message.feedUrl === "https://www.buzzfeed.com/index.xml")
+          return callback({ ok: true, text: rss });
+        if (scenario === "yahoo" && message.feedUrl === "https://news.yahoo.com/rss/")
+          return callback({ ok: true, text: yahooRss });
+        if (scenario === "consent-revoked" && message.feedUrl === "https://news.yahoo.com/rss/") {
+          storageChangeListener({ homepageDataConsent: { oldValue: true, newValue: false } }, "local");
+          return callback({ ok: true, text: yahooRss });
+        }
+        if (scenario === "revoke-after-render" && message.feedUrl === "https://news.yahoo.com/rss/")
+          return callback({ ok: true, text: yahooRss });
+        if (scenario === "fallback" && requests.length === 1) return callback({ ok: true, text: "<html/>" });
+        if (scenario === "fallback" && requests.length === 2) return callback({ ok: true, text: json });
+        if (scenario === "fallback-last" && requests.length === 6) return callback({ ok: true, text: atom });
+        if (scenario === "declared-atom") return callback({ ok: true, text: atom });
+        if (scenario === "declared-json") return callback({ ok: true, text: json });
+        if (scenario === "declared-empty") return callback({ ok: true, text: "<rss><channel/></rss>" });
+        callback({ ok: false });
+      }
+    }
+  };
+</script>
+<script src="../src/content.js"></script>
+<script>
+  const testScenario = globalThis.feedScenario || "fallback";
+  const testAssert = (condition, message) => {
+    if (!condition) throw new Error(message);
+  };
+  const testRequests = globalThis.feedRequests || [];
+  const testResult = document.getElementById("result");
+  try {
+    if (globalThis.feedFixtureFailure) throw globalThis.feedFixtureFailure;
+    const host = document.getElementById("bubblechrome-extension-host");
+    if (testScenario === "excluded" || testScenario === "storage-error" || testScenario === "no-consent") {
+      testAssert(testRequests.length === 0 && !host, "Excluded sites, settings errors, and absent consent should bypass feed requests and rendering");
+      if (testScenario === "storage-error") {
+        testAssert(homepageChecks === 0, "Settings read errors must fail closed before checking the page URL");
+      }
+      if (testScenario === "no-consent") {
+        testAssert(homepageChecks === 0, "Without consent, page URLs must not be checked for homepage eligibility");
+      }
+    } else if (testScenario === "consent-revoked") {
+      testAssert(testRequests.length === 1 && !host,
+        "Revoking consent during a feed request must prevent processing and rendering its response");
+    } else if (testScenario === "revoke-after-render") {
+      testAssert(host, "A consented Yahoo feed should render before revocation");
+      storageChangeListener({ homepageDataConsent: { oldValue: true, newValue: false } }, "local");
+      testAssert(!document.getElementById("bubblechrome-extension-host"),
+        "Revoking consent should restore the original page immediately");
+    } else if (testScenario === "buzzfeed") {
+      testAssert(testRequests.join(",") === "https://www.buzzfeed.com/rss,https://www.buzzfeed.com/index.xml",
+        "BuzzFeed should resolve the RSS directory into index.xml");
+      testAssert(host.shadowRoot.querySelector(".bubble").textContent === "RSS story", "BuzzFeed index.xml should render");
+    } else if (testScenario === "tasty") {
+      testAssert(testRequests.length === 0, "Tasty homepage parsing should not guess feed URLs");
+      testAssert(host.shadowRoot.querySelector(".bubble").textContent === "Creamy Lemon Chicken", "Tasty recipe cards should render");
+    } else if (testScenario === "huffpost") {
+      testAssert(testRequests.length === 0, "HuffPost homepage parsing should not guess feed URLs");
+      testAssert(host.shadowRoot.querySelector(".bubble").textContent === "HuffPost story", "HuffPost homepage cards should render");
+    } else if (testScenario === "yahoo" || testScenario === "yahoo-failure") {
+      testAssert(testRequests.join(",") === "https://news.yahoo.com/rss/",
+        "Yahoo should fetch only its public News RSS feed, without generic same-origin guesses");
+      if (testScenario === "yahoo") {
+        testAssert(host.shadowRoot.querySelector(".bubble").textContent === "Yahoo News story",
+          "Yahoo News RSS stories should render on the Yahoo root homepage");
+      } else {
+        testAssert(!host, "Yahoo RSS failures should leave the original page unchanged");
+      }
+    } else if (testScenario === "fallback") {
+      testAssert(testRequests.join(",") === "https://example.test/feed,https://example.test/rss",
+        "Fallback should try paths in order and stop on usable feed");
+      testAssert(host.shadowRoot.querySelector(".bubble").textContent === "JSON story", "Fallback should render detected feed");
+    } else if (testScenario === "declared-atom" || testScenario === "declared-json") {
+      testAssert(testRequests.length === 1 && testRequests[0] === "https://example.test/declared", "Declared feeds should be fetched once");
+      testAssert(host.shadowRoot.querySelector(".bubble").textContent ===
+        (testScenario === "declared-atom" ? "Atom story" : "JSON story"), "Declared feed should render");
+    } else if (testScenario === "fallback-last") {
+      testAssert(testRequests.length === 6 && testRequests[5] === "https://example.test/feed.json" &&
+        host.shadowRoot.querySelector(".bubble").textContent === "Atom story",
+        "Every fallback path should be tried and formats detected independently of filenames");
+    } else if (testScenario === "declared-failure" || testScenario === "declared-empty") {
+      testAssert(testRequests.length === 1 && !host, "Failed or empty declared feed should not try fallback");
+    } else if (testScenario === "declared-invalid" || testScenario === "section") {
+      testAssert(testRequests.length === 0 && !host, "Invalid declarations and section pages should not request feeds");
+    } else if (testScenario === "exhausted") {
+      testAssert(testRequests.length === 6 && !host, "Exhausted guesses should leave the page unchanged");
+    } else {
+      throw new Error("Unknown test scenario");
+    }
+    testResult.textContent = `PASS: discovery, RSS, Atom, JSON Feed, safety, and ${testScenario}`;
+  } catch (error) {
+    testResult.textContent = `FAIL: ${error.message}`;
+    throw error;
+  }
+</script>
