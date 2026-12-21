@@ -20,7 +20,7 @@ This project has no compile step or dependency installation. Its release ZIP is 
 
 - The policy source is `docs/privacy.html`; the intended public URL is `https://danbf.github.io/bubblechrome/privacy.html`.
 - `.github/workflows/pages.yml` publishes the `docs/` directory from `main` using GitHub Pages Actions.
-- The repository is currently private, so the public policy URL is not available yet. Do not change repository visibility as part of deployment. After the owner makes it public, set **Settings → Pages → Build and deployment → Source** to **GitHub Actions**, then run the workflow or push a change under `docs/`.
+- GitHub Pages is configured to use **GitHub Actions**. Run the workflow or push a change under `docs/` on `main` to deploy; do not change repository visibility as part of deployment.
 - Verify that the policy URL loads publicly and that its GitHub Issues contact is accessible before using it in a Chrome Web Store listing.
 - The policy must reflect actual extension behavior. Recheck it when the extension's permissions, page/feed processing, network requests, storage, or third-party interactions change.
 
