@@ -65,6 +65,18 @@
       "HTML alternate is not a feed");
     assert(!BubblechromeFeed.isHomepageUrl("https://example.test/section") &&
       BubblechromeFeed.isHomepageUrl(pageUrl), "Only root pages are eligible");
+    assert(!BubblechromeFeed.isHomepageUrl("http://example.test/"), "HTTP pages are ineligible");
+    assert(BubblechromeFeed.resolveHttpUrl("http://example.test/feed", pageUrl) === null,
+      "HTTP feed, article and image URLs must be rejected");
+    assert(BubblechromeFeed.resolveHttpUrl("/feed", pageUrl) === "https://example.test/feed",
+      "Relative HTTPS URLs must remain usable");
+    const mixedFeed = `<rss xmlns:media="http://search.yahoo.com/mrss/"><channel>
+      <item><title>Unsafe article</title><link>http://example.test/story</link></item>
+      <item><title>Safe article</title><link>https://example.test/story</link>
+        <media:thumbnail url="http://example.test/image.png"/></item></channel></rss>`;
+    const mixedArticles = BubblechromeFeed.parseFeed(mixedFeed, feedUrl, "rss");
+    assert(mixedArticles.length === 1 && mixedArticles[0].title === "Safe article" && !mixedArticles[0].image,
+      "HTTP article links and image URLs must be rejected");
     const paths = BubblechromeFeed.fallbackFeeds(pageUrl).map((feed) => new URL(feed.url).pathname).join(",");
     assert(paths === "/feed,/rss,/rss.xml,/feed.xml,/atom.xml,/feed.json", "Fallback paths should match the agreed order");
     const wordpressDocument = makeDocument('<meta name="generator" content="WordPress 6.8"><link rel="https://api.w.org/" href="https://example.test/wp-json/">');
@@ -294,6 +306,7 @@
     },
     runtime: {
       sendMessage(message, callback) {
+        if (message.type === "BUBBLECHROME_FETCH_IMAGE") return callback({ ok: false });
         requests.push(message.feedUrl);
         assert(message.type === "BUBBLECHROME_FETCH_FEED", "Correct background message type");
         if (scenario === "buzzfeed" && message.feedUrl === "https://www.buzzfeed.com/rss")

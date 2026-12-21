@@ -30,9 +30,16 @@
     calls.push({ url, options });
     if (url.endsWith("/failure")) return new Response("Not found", { status: 404 });
     if (url.endsWith("/large")) return new Response("x".repeat(2 * 1024 * 1024 + 1));
+    if (url.endsWith("/image")) return new Response("image", { headers: { "content-type": "image/png" } });
+    if (url.endsWith("/bad-image")) return new Response("<html/>", { headers: { "content-type": "text/html" } });
     if (url.endsWith("/unsafe-redirect")) {
       const response = new Response('<rss><channel><item><title>Unsafe</title><link>https://example.test/unsafe</link></item></channel></rss>');
       Object.defineProperty(response, "url", { value: "javascript:alert(1)" });
+      return response;
+    }
+    if (url.endsWith("/http-redirect")) {
+      const response = new Response("insecure");
+      Object.defineProperty(response, "url", { value: "http://example.test/target" });
       return response;
     }
     return new Response('{"version":"https://jsonfeed.org/version/1.1","items":[]}');
@@ -70,13 +77,30 @@
       assert(!(await send("https://example.test/failure")).ok, "HTTP errors should fail");
       assert(!(await send("https://example.test/large")).ok, "Oversized bodies should fail");
       assert(!(await send("https://example.test/unsafe-redirect")).ok, "Unsafe redirect targets should fail");
+      assert(!(await send("https://example.test/http-redirect")).ok, "HTTP final URLs must fail validation");
+      const sendImage = (url) => new Promise((resolve) => {
+        assert(handler({ type: "BUBBLECHROME_FETCH_IMAGE", imageUrl: url }, sender, resolve) === true,
+          "Valid image request should be asynchronous");
+      });
+      const image = await sendImage("https://example.test/image");
+      assert(image.ok && image.dataUrl === "data:image/png;base64,aW1hZ2U=", "Images must be returned as data URLs");
+      assert(!(await sendImage("https://example.test/bad-image")).ok, "Non-image responses must fail");
+      const imageOptions = calls.find((call) => call.url.endsWith("/image")).options;
+      assert(imageOptions.credentials === "omit" && imageOptions.referrerPolicy === "no-referrer" &&
+        imageOptions.redirect === "follow", "Image requests must omit credentials and referrers");
       assert(handler(message("https://example.test/feed"), { ...sender, url: "https://example.test/news" }, () => {}) === false,
         "Section pages cannot request feeds");
       assert(handler(message("https://example.test/feed"), { ...sender, id: "other-extension" }, () => {}) === false,
         "Other extensions cannot request feeds");
       assert(handler(message("javascript:alert(1)"), sender, () => {}) === false,
         "Unsafe feed URLs are rejected");
-      assert(calls.length === 4, "Rejected feed URLs must not fetch; unsafe redirect is fetched once and rejected safely");
+      assert(handler(message("http://example.test/feed"), sender, () => {}) === false,
+        "HTTP feed URLs are rejected before fetching");
+      assert(handler({ type: "BUBBLECHROME_FETCH_IMAGE", imageUrl: "http://example.test/image" }, sender, () => {}) === false,
+        "HTTP image URLs are rejected before fetching");
+      assert(handler(message("https://example.test/feed"), { ...sender, url: "http://example.test/" }, () => {}) === false,
+        "HTTP pages cannot request feeds");
+      assert(calls.length === 7, "Rejected URLs must not cause network requests");
       result.textContent = "PASS: first-install consent page, background message validation, feed responses, limits, and request privacy";
     } catch (error) {
       result.textContent = `FAIL: ${error.message}`;

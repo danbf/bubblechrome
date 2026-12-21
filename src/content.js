@@ -337,6 +337,50 @@
     let fadeTimeout = null;
     let feedTimer = null;
     let feedPointer = null;
+    let disposed = false;
+    let activeImages = 0;
+    const imageQueue = [];
+    const pendingImages = new Map();
+    const imageCache = new Map();
+
+    function pumpImages() {
+      while (!disposed && !consentRevoked && activeImages < 4 && imageQueue.length) {
+        const { url, resolve } = imageQueue.shift();
+        activeImages++;
+        chrome.runtime.sendMessage({ type: "BUBBLECHROME_FETCH_IMAGE", imageUrl: url }, (response) => {
+          activeImages--;
+          pendingImages.delete(url);
+          let dataUrl = null;
+          if (chrome.runtime.lastError) {
+            console.warn("Bubblechrome could not contact its background worker for an image.", chrome.runtime.lastError.message);
+          } else if (response?.ok && typeof response.dataUrl === "string" &&
+              /^data:image\/(?:avif|webp|png|jpeg|gif);base64,/i.test(response.dataUrl)) {
+            dataUrl = response.dataUrl;
+            if (!disposed && !consentRevoked) {
+              imageCache.set(url, dataUrl);
+              if (imageCache.size > 12) imageCache.delete(imageCache.keys().next().value);
+            }
+          } else {
+            console.warn("Bubblechrome could not retrieve an article image.", url);
+          }
+          resolve(dataUrl);
+          pumpImages();
+        });
+      }
+    }
+
+    function loadImage(url) {
+      if (imageCache.has(url)) return Promise.resolve(imageCache.get(url));
+      if (pendingImages.has(url)) return pendingImages.get(url);
+      if (imageQueue.length >= 100) {
+        console.warn("Bubblechrome skipped an article image because the request queue is full.");
+        return Promise.resolve(null);
+      }
+      const promise = new Promise((resolve) => imageQueue.push({ url, resolve }));
+      pendingImages.set(url, promise);
+      pumpImages();
+      return promise;
+    }
 
     function stopFeeding() {
       clearInterval(feedTimer);
@@ -421,9 +465,16 @@
       previewDescription.textContent = article.description || "No description available.";
       previewCategory.textContent = article.category;
       previewCategory.hidden = !article.category;
-      previewImage.hidden = !article.image;
-      if (article.image) previewImage.src = article.image;
-      else previewImage.removeAttribute("src");
+      previewImage.hidden = true;
+      previewImage.removeAttribute("src");
+      if (article.image) {
+        loadImage(article.image).then((dataUrl) => {
+          if (!disposed && !consentRevoked && preview.open && previewOpener === opener && dataUrl) {
+            previewImage.src = dataUrl;
+            previewImage.hidden = false;
+          }
+        });
+      }
       previewLink.href = article.link;
       fountain.previewBubble = opener;
       fountain.previewOpen = true;
@@ -454,9 +505,13 @@
             image.remove();
             link.classList.add("empty-image");
           }, { once: true });
-          image.src = article.image;
-          link.classList.remove("empty-image");
-          link.append(image);
+          loadImage(article.image).then((dataUrl) => {
+            if (!disposed && !consentRevoked && link.isConnected && dataUrl) {
+              image.src = dataUrl;
+              link.classList.remove("empty-image");
+              link.prepend(image);
+            }
+          });
         }
         const scrim = document.createElement("span");
         scrim.className = "scrim";
@@ -487,6 +542,10 @@
       ariaHidden: element.getAttribute("aria-hidden")
     }));
     const restore = () => {
+      disposed = true;
+      imageCache.clear();
+      for (const { resolve } of imageQueue.splice(0)) resolve(null);
+      pendingImages.clear();
       if (restoreBubblechrome === restore) restoreBubblechrome = null;
       clearTimeout(fadeTimeout);
       stopFeeding();
